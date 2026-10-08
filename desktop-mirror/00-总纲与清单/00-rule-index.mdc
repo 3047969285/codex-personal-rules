@@ -5,6 +5,13 @@ alwaysApply: false
 
 # 规则索引
 
+## 云端来源与同步
+
+- 唯一源：`%USERPROFILE%\codex-personal-rules` 私有仓库；`rules/` 保存规则原文。
+- `.cursor/rules`、`.agents/skills`、`.codex/AGENTS.md` 和桌面目录是自动安装的本机副本。
+- 后台任务每 5 分钟拉取并安装；云端 clone 中稳定 60 秒的改动自动提交推送。
+- 多台电脑同时修改同一文件发生冲突时停止自动合并，保留两边提交并记入本机同步日志。
+
 ## 常驻最小层
 
 - 00-core-digest.mdc：优先级、任务分类、安全边界和完成判定

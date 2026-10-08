@@ -101,5 +101,13 @@
   ],
   "personalTone": [
     "reply-style-girlfriend-pro.mdc"
-  ]
+  ],
+  "sync": {
+    "cloudSource": "https://github.com/3047969285/codex-personal-rules",
+    "localClone": "%USERPROFILE%/codex-personal-rules",
+    "intervalMinutes": 5,
+    "stableSeconds": 60,
+    "installer": "Sync-Rules.ps1 -InstallAutoSync",
+    "backgroundTask": "CodexPersonalRulesAutoSync"
+  }
 }
