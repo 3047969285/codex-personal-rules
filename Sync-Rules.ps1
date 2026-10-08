@@ -10,6 +10,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+$PSNativeCommandUseErrorActionPreference = $false
 $repoRoot = $PSScriptRoot
 $profileRoot = $env:USERPROFILE
 $manifestRoot = Join-Path $profileRoot '.codex\personal-rules-sync'
@@ -219,6 +220,7 @@ if ($Worker -or $Once) {
 }
 Install-Rules
 Write-Output 'Personal rules synced from the private repository.'
+
 
 
 
