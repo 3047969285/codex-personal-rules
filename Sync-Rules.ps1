@@ -200,7 +200,9 @@ function Install-AutomaticSync {
   $remoteResult = Invoke-NativeQuiet -Command 'git' -Arguments @('-C', $repoRoot, 'remote', 'get-url', 'origin') -CaptureOutput
   if ($remoteResult.ExitCode -ne 0 -or @($remoteResult.Output).Count -eq 0) { throw 'This folder is not the expected private rules repository clone.' }
   $remote = ([string]$remoteResult.Output[0]).Trim().TrimEnd('/')
-  if ($remote -notin @($expectedRemote, $expectedRemote -replace '\.git$', '')) { throw 'This folder is not the expected private rules repository clone.' }
+  $normalizedRemote = $remote -replace '\.git$', ''
+  $normalizedExpectedRemote = $expectedRemote -replace '\.git$', ''
+  if ($normalizedRemote -ine $normalizedExpectedRemote) { throw 'This folder is not the expected private rules repository clone.' }
   $loginResult = Invoke-NativeQuiet -Command 'gh' -Arguments @('api', 'user', '--jq', '.login') -CaptureOutput
   $idResult = Invoke-NativeQuiet -Command 'gh' -Arguments @('api', 'user', '--jq', '.id') -CaptureOutput
   if ($loginResult.ExitCode -ne 0 -or $idResult.ExitCode -ne 0) { throw 'Could not read the authenticated GitHub identity for automatic commits.' }
@@ -239,3 +241,5 @@ if ($Worker -or $Once) {
 }
 Install-Rules
 Write-Output 'Personal rules synced from the private repository.'
+
+
