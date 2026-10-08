@@ -74,11 +74,15 @@ function Sync-ManagedTree {
   }
   $items = @()
   foreach ($relative in $relativeFiles) {
-    $sourceFile = Get-SafeDestinationPath -Destination $Source -RelativePath $relative
+    $relativePath = $relative.Replace('/', [IO.Path]::DirectorySeparatorChar)
+    $sourceFile = Join-Path $Source $relativePath
     $targetFile = Get-SafeDestinationPath -Destination $Destination -RelativePath $relative
     New-Item -ItemType Directory -Path (Split-Path -Parent $targetFile) -Force | Out-Null
     Copy-Item -LiteralPath $sourceFile -Destination $targetFile -Force
-    $items += [pscustomobject]@{ path = $relative; sha256 = (Get-FileHash -LiteralPath $targetFile -Algorithm SHA256).Hash }
+    $sourceHash = (Get-FileHash -LiteralPath $sourceFile -Algorithm SHA256).Hash
+    $targetHash = (Get-FileHash -LiteralPath $targetFile -Algorithm SHA256).Hash
+    if ($sourceHash -ne $targetHash) { throw ('Copy verification failed: ' + $relative) }
+    $items += [pscustomobject]@{ path = $relative; sha256 = $targetHash }
   }
   [pscustomobject]@{ source = $Name; items = $items } | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $manifestPath -Encoding UTF8
 }
@@ -241,5 +245,7 @@ if ($Worker -or $Once) {
 }
 Install-Rules
 Write-Output 'Personal rules synced from the private repository.'
+
+
 
 
