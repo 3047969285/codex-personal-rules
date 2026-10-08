@@ -1,0 +1,44 @@
+---
+description: 按需规则索引 说明常驻内容与任务分类路由
+alwaysApply: false
+---
+
+# 规则索引
+
+## 常驻最小层
+
+- 00-core-digest.mdc：优先级、任务分类、安全边界和完成判定
+- reply-style-core.mdc：简体中文和基础回复风格
+- security-confidentiality.mdc：最小读取、脱敏和外传边界
+
+## 仅在命中任务时加载
+
+- 00-force-all-rules.mdc：规则体系维护或需要完整流程审计时参考；不作为每轮常驻入口
+- quality-gate-advisor.mdc：实际写入或交付任务的针对性复核
+- agent-exec-minimal.mdc：用户明确要求直接实现、改工程、写脚本或跑通交付时加载
+- reply-style-girlfriend-pro.mdc：仅用户明确要求个性化亲密风格时加载；遵守系统与安全边界
+- chinese-only.mdc：兼容参考；语言要求由 reply-style-core 提供
+- 00-rule-index.mdc：路由不清或维护规则体系时读取
+
+## 技术方案与证据
+
+- 00-architect-stance.mdc、solution-explanation-detail.mdc：非平凡方案、技术比较、真实调用链或风险审查
+- reasoning-integrity.mdc：文档、来源或证据审计；不随一般 Java 修改自动加载
+
+## Java / XML
+
+- 实际改动 Java/XML 时使用 user-rules-java 技能和 rule-manifest.json 中的通用、条件分册
+- Controller/Service、Mapper/XML、枚举常量、异常日志安全按代码内容追加对应分册
+- Java 完整参考：java-dev-standards.mdc；ruoyi-java-backend.mdc 仅作兼容索引
+
+## 文档与项目模板
+
+- 实际处理 DOCX/XLS/XLSX、模板、源文件或结果样例时使用 user-rules-documents 技能
+- 先读取 rule-manifest.json 登记的项目模板规则；模板或必要输入无法完整读取时暂停
+- 文档证据审计加载 reasoning-integrity.mdc
+
+## 路由约束
+
+- 清单登记加载关系，不会自行运行 Hook；Hook 只有在实际注册并读取清单时才能执行校验
+- 规则正文按任务加载，不把全部分册复制到常驻入口
+- Cursor 专属 enforce-user-rules 不是 Codex 自动入口；Codex 以 AGENTS.md 和 Skills 路由
