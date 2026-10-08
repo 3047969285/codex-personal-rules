@@ -18,7 +18,7 @@ $logPath = Join-Path $logRoot 'sync.log'
 $statePath = Join-Path $logRoot 'pending-change.json'
 $taskName = 'CodexPersonalRulesAutoSync'
 $expectedRemote = 'https://github.com/3047969285/codex-personal-rules.git'
-$managedPaths = @('AGENTS.md', 'README.md', 'Sync-Rules.ps1', 'rules', 'skills', 'desktop-mirror', 'project-rules-hold')
+$managedPaths = @('.gitattributes', 'AGENTS.md', 'README.md', 'Sync-Rules.ps1', 'rules', 'skills', 'desktop-mirror', 'project-rules-hold')
 $allowedExtensions = @('.md', '.mdc', '.json', '.txt', '.ps1')
 
 function Get-RelativeFileList {
@@ -124,7 +124,7 @@ function Add-NewManagedFiles {
       if ($LASTEXITCODE -ne 0) { throw 'Unable to stage a personal rules file.' }
     }
   }
-  foreach ($fileName in @('AGENTS.md', 'README.md', 'Sync-Rules.ps1')) {
+  foreach ($fileName in @('.gitattributes', 'AGENTS.md', 'README.md', 'Sync-Rules.ps1')) {
     if (Test-Path -LiteralPath (Join-Path $repoRoot $fileName) -PathType Leaf) {
       & git -C $repoRoot add -- $fileName *> $null
       if ($LASTEXITCODE -ne 0) { throw 'Unable to stage a personal rules file.' }
@@ -179,6 +179,10 @@ function Install-AutomaticSync {
   if ($LASTEXITCODE -ne 0) { throw 'Sign in to the GitHub account that can access the private rules repository, then rerun this installer.' }
   & gh auth setup-git *> $null
   if ($LASTEXITCODE -ne 0) { throw 'GitHub CLI could not configure Git authentication.' }
+  & git -C $repoRoot config core.autocrlf false
+  & git -C $repoRoot config core.safecrlf false
+  if ($LASTEXITCODE -ne 0) { throw 'Could not set repository safe line-ending behavior.' }
+  if ($LASTEXITCODE -ne 0) { throw 'Could not set repository line-ending behavior.' }
   $remote = (& git -C $repoRoot remote get-url origin 2>$null | Select-Object -First 1).TrimEnd('/')
   if ($LASTEXITCODE -ne 0 -or $remote -notin @($expectedRemote, $expectedRemote.TrimEnd('.git'))) { throw 'This folder is not the expected private rules repository clone.' }
   & git -C $repoRoot pull --ff-only *> $null
@@ -208,10 +212,13 @@ function Install-AutomaticSync {
 if ($InstallAutoSync) { Install-AutomaticSync; return }
 if ($Worker -or $Once) {
   do {
-    try { Invoke-SyncCycle } catch { Write-SyncLog 'Sync cycle failed; it will retry automatically.' }
+    try { Invoke-SyncCycle } catch { Write-SyncLog ('Sync cycle failed: ' + $_.Exception.Message); if ($Once) { Write-Error $_.Exception.Message; exit 1 } }
     if (-not $Once) { Start-Sleep -Seconds ($IntervalMinutes * 60) }
   } while (-not $Once)
   return
 }
 Install-Rules
 Write-Output 'Personal rules synced from the private repository.'
+
+
+
