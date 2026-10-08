@@ -10,7 +10,6 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$PSNativeCommandUseErrorActionPreference = $false
 $repoRoot = $PSScriptRoot
 $profileRoot = $env:USERPROFILE
 $manifestRoot = Join-Path $profileRoot '.codex\personal-rules-sync'
@@ -21,6 +20,23 @@ $taskName = 'CodexPersonalRulesAutoSync'
 $expectedRemote = 'https://github.com/3047969285/codex-personal-rules.git'
 $managedPaths = @('.gitattributes', 'AGENTS.md', 'README.md', 'Sync-Rules.ps1', 'rules', 'skills', 'desktop-mirror', 'project-rules-hold')
 $allowedExtensions = @('.md', '.mdc', '.json', '.txt', '.ps1')
+
+function Invoke-NativeQuiet {
+  param([Parameter(Mandatory = $true)][string]$Command, [Parameter(Mandatory = $true)][string[]]$Arguments, [switch]$CaptureOutput)
+  $previousPreference = $ErrorActionPreference
+  $output = @()
+  try {
+    $ErrorActionPreference = 'Continue'
+    if ($CaptureOutput) { $output = @(& $Command @Arguments 2>$null) } else { & $Command @Arguments *> $null }
+    $exitCode = $LASTEXITCODE
+  } finally { $ErrorActionPreference = $previousPreference }
+  [pscustomobject]@{ ExitCode = $exitCode; Output = $output }
+}
+
+function Invoke-Git {
+  param([Parameter(Mandatory = $true)][string[]]$GitArguments)
+  (Invoke-NativeQuiet -Command 'git' -Arguments (@('-C', $repoRoot) + $GitArguments)).ExitCode
+}
 
 function Get-RelativeFileList {
   param([Parameter(Mandatory = $true)][string]$Source)
@@ -68,10 +84,7 @@ function Sync-ManagedTree {
 }
 
 function Install-Rules {
-  if (-not $SkipPull) {
-    & git -C $repoRoot pull --ff-only *> $null
-    if ($LASTEXITCODE -ne 0) { throw 'git pull failed; resolve repository state before syncing.' }
-  }
+  if (-not $SkipPull -and (Invoke-Git -GitArguments @('pull', '--ff-only')) -ne 0) { throw 'git pull failed; resolve repository state before syncing.' }
   Copy-Item -LiteralPath (Join-Path $repoRoot 'AGENTS.md') -Destination (Join-Path $profileRoot '.codex\AGENTS.md') -Force
   Sync-ManagedTree -Source (Join-Path $repoRoot 'rules') -Destination (Join-Path $profileRoot '.cursor\rules') -Name 'rules'
   Sync-ManagedTree -Source (Join-Path $repoRoot 'project-rules-hold') -Destination (Join-Path $profileRoot '.cursor\project-rules-hold') -Name 'project-rules-hold'
@@ -86,23 +99,35 @@ function Write-SyncLog {
   Add-Content -LiteralPath $logPath -Value ("{0} {1}" -f ([DateTime]::UtcNow.ToString('s') + 'Z'), $Message) -Encoding UTF8
 }
 
-function Invoke-Git {
-  param([Parameter(Mandatory = $true)][string[]]$GitArguments)
-  & git -C $repoRoot @GitArguments *> $null
-  return ($LASTEXITCODE -eq 0)
+function Get-SourceStatus {
+  $result = Invoke-NativeQuiet -Command 'git' -Arguments (@('-C', $repoRoot, 'status', '--porcelain=v1', '--untracked-files=all', '--') + $managedPaths) -CaptureOutput
+  if ($result.ExitCode -ne 0) { throw 'Unable to read repository status.' }
+  return ($result.Output -join "`n").Trim()
 }
 
-function Get-SourceStatus {
-  $status = @(& git -C $repoRoot status --porcelain=v1 --untracked-files=all -- @managedPaths 2>$null)
-  if ($LASTEXITCODE -ne 0) { throw 'Unable to read repository status.' }
-  return ($status -join "`n").Trim()
+function Get-SourceFingerprint {
+  param([Parameter(Mandatory = $true)][string]$Status)
+  $parts = @($Status)
+  foreach ($name in $managedPaths) {
+    $path = Join-Path $repoRoot $name
+    if (Test-Path -LiteralPath $path -PathType Leaf) {
+      $parts += ($name + '|' + (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash)
+    } elseif (Test-Path -LiteralPath $path -PathType Container) {
+      foreach ($file in Get-ChildItem -LiteralPath $path -File -Recurse -Force) {
+        if ($allowedExtensions -notcontains $file.Extension.ToLowerInvariant()) { continue }
+        $relative = $file.FullName.Substring($repoRoot.Length).TrimStart([char[]]@('\', '/'))
+        $parts += ($relative + '|' + (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash)
+      }
+    }
+  }
+  $sha = [Security.Cryptography.SHA256]::Create()
+  try { [BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes(($parts | Sort-Object) -join "`n"))).Replace('-', '') } finally { $sha.Dispose() }
 }
 
 function Test-StableChange {
   param([Parameter(Mandatory = $true)][string]$Status)
   if ([string]::IsNullOrWhiteSpace($Status)) { Remove-Item -LiteralPath $statePath -Force -ErrorAction SilentlyContinue; return $false }
-  $sha = [Security.Cryptography.SHA256]::Create()
-  try { $fingerprint = [BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($Status))).Replace('-', '') } finally { $sha.Dispose() }
+  $fingerprint = Get-SourceFingerprint -Status $Status
   $now = [DateTime]::UtcNow
   $state = $null
   if (Test-Path -LiteralPath $statePath) { try { $state = Get-Content -Raw -LiteralPath $statePath | ConvertFrom-Json } catch { $state = $null } }
@@ -121,78 +146,68 @@ function Add-NewManagedFiles {
     foreach ($file in Get-ChildItem -LiteralPath $rootPath -File -Recurse -Force) {
       if ($allowedExtensions -notcontains $file.Extension.ToLowerInvariant()) { continue }
       $relative = $file.FullName.Substring($repoRoot.Length).TrimStart([char[]]@('\', '/'))
-      & git -C $repoRoot add -- $relative *> $null
-      if ($LASTEXITCODE -ne 0) { throw 'Unable to stage a personal rules file.' }
+      if ((Invoke-Git -GitArguments @('add', '--', $relative)) -ne 0) { throw 'Unable to stage a personal rules file.' }
     }
   }
-  foreach ($fileName in @('.gitattributes', 'AGENTS.md', 'README.md', 'Sync-Rules.ps1')) {
+  foreach ($fileName in $managedPaths | Where-Object { $_ -notin @('rules', 'skills', 'desktop-mirror', 'project-rules-hold') }) {
     if (Test-Path -LiteralPath (Join-Path $repoRoot $fileName) -PathType Leaf) {
-      & git -C $repoRoot add -- $fileName *> $null
-      if ($LASTEXITCODE -ne 0) { throw 'Unable to stage a personal rules file.' }
+      if ((Invoke-Git -GitArguments @('add', '--', $fileName)) -ne 0) { throw 'Unable to stage a personal rules file.' }
     }
   }
 }
 
 function Invoke-SyncCycle {
   if (-not (Test-Path -LiteralPath (Join-Path $repoRoot '.git'))) { throw 'The personal rules clone is missing its Git metadata.' }
-  if (-not (Invoke-Git -GitArguments @('fetch', '--quiet', 'origin'))) { throw 'Cloud fetch failed; retrying next cycle.' }
+  if ((Invoke-Git -GitArguments @('fetch', '--quiet', 'origin')) -ne 0) { throw 'Cloud fetch failed; retrying next cycle.' }
   $status = Get-SourceStatus
   if (-not [string]::IsNullOrWhiteSpace($status)) {
     if (-not (Test-StableChange -Status $status)) { return }
-    & git -C $repoRoot add -u -- @managedPaths *> $null
-    if ($LASTEXITCODE -ne 0) { throw 'Unable to stage tracked personal rules files.' }
+    if ((Invoke-Git -GitArguments (@('add', '-u', '--') + $managedPaths)) -ne 0) { throw 'Unable to stage tracked personal rules files.' }
     Add-NewManagedFiles
-    & git -C $repoRoot diff --cached --quiet
-    $diffCode = $LASTEXITCODE
+    $diffCode = Invoke-Git -GitArguments @('diff', '--cached', '--quiet')
     if ($diffCode -eq 1) {
-      & git -C $repoRoot commit -m 'Auto-sync personal rules' *> $null
-      if ($LASTEXITCODE -ne 0) { throw 'Automatic commit failed; check local Git identity.' }
-      if (-not (Invoke-Git -GitArguments @('push'))) {
-        if (-not (Invoke-Git -GitArguments @('pull', '--rebase', '--autostash'))) {
-          & git -C $repoRoot rebase --abort *> $null
+      if ((Invoke-Git -GitArguments @('commit', '-m', 'Auto-sync personal rules')) -ne 0) { throw 'Automatic commit failed; check local Git identity.' }
+      if ((Invoke-Git -GitArguments @('push')) -ne 0) {
+        if ((Invoke-Git -GitArguments @('pull', '--rebase', '--autostash')) -ne 0) {
+          [void](Invoke-Git -GitArguments @('rebase', '--abort'))
           throw 'Cloud update conflicted or push failed; both versions were retained for review.'
         }
-        if (-not (Invoke-Git -GitArguments @('push'))) { throw 'Automatic push failed; retrying next cycle.' }
+        if ((Invoke-Git -GitArguments @('push')) -ne 0) { throw 'Automatic push failed; retrying next cycle.' }
       }
       Write-SyncLog 'Stable local rule changes were committed and pushed to the private cloud repository.'
     } elseif ($diffCode -ne 0) { throw 'Unable to inspect staged changes.' }
     Remove-Item -LiteralPath $statePath -Force -ErrorAction SilentlyContinue
   } else { Remove-Item -LiteralPath $statePath -Force -ErrorAction SilentlyContinue }
 
-  if (-not (Invoke-Git -GitArguments @('push'))) {
-    if (-not (Invoke-Git -GitArguments @('pull', '--rebase', '--autostash'))) {
-      & git -C $repoRoot rebase --abort *> $null
+  if ((Invoke-Git -GitArguments @('push')) -ne 0) {
+    if ((Invoke-Git -GitArguments @('pull', '--rebase', '--autostash')) -ne 0) {
+      [void](Invoke-Git -GitArguments @('rebase', '--abort'))
       throw 'Cloud update conflicted or push failed; retrying next cycle.'
     }
-    if (-not (Invoke-Git -GitArguments @('push'))) { throw 'Cloud push failed; retrying next cycle.' }
+    if ((Invoke-Git -GitArguments @('push')) -ne 0) { throw 'Cloud push failed; retrying next cycle.' }
   }
-  if (-not (Invoke-Git -GitArguments @('pull', '--ff-only'))) { throw 'Cloud pull failed; retrying next cycle.' }
-  & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $PSCommandPath -SkipPull *> $null
-  if ($LASTEXITCODE -ne 0) { throw 'The cloud version downloaded, but local installation failed.' }
+  if ((Invoke-Git -GitArguments @('pull', '--ff-only')) -ne 0) { throw 'Cloud pull failed; retrying next cycle.' }
+  $install = Invoke-NativeQuiet -Command 'powershell.exe' -Arguments @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $PSCommandPath, '-SkipPull')
+  if ($install.ExitCode -ne 0) { throw 'The cloud version downloaded, but local installation failed.' }
   Write-SyncLog 'Rules and skills are up to date on this computer.'
 }
 
 function Install-AutomaticSync {
-  $gh = Get-Command gh -ErrorAction SilentlyContinue
-  $git = Get-Command git -ErrorAction SilentlyContinue
-  if ($null -eq $gh -or $null -eq $git) { throw 'Install Git and GitHub CLI before running this installer.' }
-  & gh auth status *> $null
-  if ($LASTEXITCODE -ne 0) { throw 'Sign in to the GitHub account that can access the private rules repository, then rerun this installer.' }
-  & gh auth setup-git *> $null
-  if ($LASTEXITCODE -ne 0) { throw 'GitHub CLI could not configure Git authentication.' }
-  & git -C $repoRoot config core.autocrlf false
-  & git -C $repoRoot config core.safecrlf false
-  if ($LASTEXITCODE -ne 0) { throw 'Could not set repository safe line-ending behavior.' }
-  if ($LASTEXITCODE -ne 0) { throw 'Could not set repository line-ending behavior.' }
-  $remote = (& git -C $repoRoot remote get-url origin 2>$null | Select-Object -First 1).TrimEnd('/')
-  if ($LASTEXITCODE -ne 0 -or $remote -notin @($expectedRemote, $expectedRemote.TrimEnd('.git'))) { throw 'This folder is not the expected private rules repository clone.' }
-  & git -C $repoRoot pull --ff-only *> $null
-  if ($LASTEXITCODE -ne 0) { throw 'Could not update the private rules repository. Resolve Git state, then rerun the installer.' }
-  $login = (& gh api user --jq .login 2>$null | Select-Object -First 1).Trim()
-  $accountId = (& gh api user --jq .id 2>$null | Select-Object -First 1).Trim()
+  if ($null -eq (Get-Command gh -ErrorAction SilentlyContinue) -or $null -eq (Get-Command git -ErrorAction SilentlyContinue)) { throw 'Install Git and GitHub CLI before running this installer.' }
+  if ((Invoke-NativeQuiet -Command 'gh' -Arguments @('auth', 'status')).ExitCode -ne 0) { throw 'Sign in to the GitHub account that can access the private rules repository, then rerun this installer.' }
+  if ((Invoke-NativeQuiet -Command 'gh' -Arguments @('auth', 'setup-git')).ExitCode -ne 0) { throw 'GitHub CLI could not configure Git authentication.' }
+  if ((Invoke-Git -GitArguments @('config', 'core.autocrlf', 'false')) -ne 0 -or (Invoke-Git -GitArguments @('config', 'core.safecrlf', 'false')) -ne 0) { throw 'Could not set repository line-ending behavior.' }
+  $remoteResult = Invoke-NativeQuiet -Command 'git' -Arguments @('-C', $repoRoot, 'remote', 'get-url', 'origin') -CaptureOutput
+  if ($remoteResult.ExitCode -ne 0 -or @($remoteResult.Output).Count -eq 0) { throw 'This folder is not the expected private rules repository clone.' }
+  $remote = ([string]$remoteResult.Output[0]).Trim().TrimEnd('/')
+  if ($remote -notin @($expectedRemote, $expectedRemote -replace '\.git$', '')) { throw 'This folder is not the expected private rules repository clone.' }
+  $loginResult = Invoke-NativeQuiet -Command 'gh' -Arguments @('api', 'user', '--jq', '.login') -CaptureOutput
+  $idResult = Invoke-NativeQuiet -Command 'gh' -Arguments @('api', 'user', '--jq', '.id') -CaptureOutput
+  if ($loginResult.ExitCode -ne 0 -or $idResult.ExitCode -ne 0) { throw 'Could not read the authenticated GitHub identity for automatic commits.' }
+  $login = ([string]$loginResult.Output[0]).Trim()
+  $accountId = ([string]$idResult.Output[0]).Trim()
   if ([string]::IsNullOrWhiteSpace($login) -or [string]::IsNullOrWhiteSpace($accountId)) { throw 'Could not read the authenticated GitHub identity for automatic commits.' }
-  & git -C $repoRoot config user.name $login
-  & git -C $repoRoot config user.email ("{0}+{1}@users.noreply.github.com" -f $accountId, $login)
+  if ((Invoke-Git -GitArguments @('config', 'user.name', $login)) -ne 0 -or (Invoke-Git -GitArguments @('config', 'user.email', ("{0}+{1}@users.noreply.github.com" -f $accountId, $login))) -ne 0) { throw 'Could not configure the local Git commit identity.' }
   Install-Rules
 
   $identity = "$env:USERDOMAIN\$env:USERNAME"
@@ -213,14 +228,14 @@ function Install-AutomaticSync {
 if ($InstallAutoSync) { Install-AutomaticSync; return }
 if ($Worker -or $Once) {
   do {
-    try { Invoke-SyncCycle } catch { Write-SyncLog ('Sync cycle failed: ' + $_.Exception.Message); if ($Once) { Write-Error $_.Exception.Message; exit 1 } }
+    try { Invoke-SyncCycle } catch {
+      Write-SyncLog ('Sync cycle failed: ' + $_.Exception.Message)
+      if ($Once) { [Console]::Error.WriteLine($_.Exception.Message); exit 1 }
+    }
     if (-not $Once) { Start-Sleep -Seconds ($IntervalMinutes * 60) }
   } while (-not $Once)
+  if ($Once) { Write-Output 'One automatic synchronization cycle completed.' }
   return
 }
 Install-Rules
 Write-Output 'Personal rules synced from the private repository.'
-
-
-
-
