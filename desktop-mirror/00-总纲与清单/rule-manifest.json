@@ -6,10 +6,14 @@
     "00-core-digest.mdc",
     "reply-style-core.mdc",
     "security-confidentiality.mdc",
-    "competitive-collab.mdc"
+    "competitive-collab.mdc",
+    "prompt-optimize.mdc"
   ],
   "competitiveCollab": [
     "competitive-collab.mdc"
+  ],
+  "promptOptimize": [
+    "prompt-optimize.mdc"
   ],
   "java": {
     "required": [
