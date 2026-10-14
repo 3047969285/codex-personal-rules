@@ -5,7 +5,11 @@
   "alwaysApply": [
     "00-core-digest.mdc",
     "reply-style-core.mdc",
-    "security-confidentiality.mdc"
+    "security-confidentiality.mdc",
+    "competitive-collab.mdc"
+  ],
+  "competitiveCollab": [
+    "competitive-collab.mdc"
   ],
   "java": {
     "required": [

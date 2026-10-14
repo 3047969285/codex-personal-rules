@@ -12,10 +12,11 @@
 
 ## 最小常驻层
 
-每轮只保留 00-core-digest.mdc、reply-style-core.mdc、security-confidentiality.mdc。其它分册和 Skills 按以下触发条件加载。
+每轮只保留 00-core-digest.mdc、reply-style-core.mdc、security-confidentiality.mdc、competitive-collab.mdc。其它分册和 Skills 按以下触发条件加载。
 
 ## 按任务路由
 
+- 复杂任务：先读 competitive-collab.mdc。三个不同模型并行提案，再由一个更强模型裁决并列出可执行细则，然后才执行。算不算复杂拿不准，或裁决仍拿不定，先告诉用户。禁止单代理独自定案，也禁止一个模型扮演多个角色。简单问答和路径唯一的小改动不启动。用户本轮明确说不要竞争、直接做时，本轮可跳过并在回复中说明。
 - 简单问答、短确认：直接回答，不加载技能或长分册。
 - 只读查看：按实际内容读取必要领域规则；仅查看文件不触发安全执行技能。
 - 文件写入、带副作用自动化、系统/软件变更或交付验证：加载 user-rules-security-execution 和实际领域技能；quality-gate-advisor 仅用于真实写入/交付复核；agent-exec-minimal 仅用于直接实现/交付。
