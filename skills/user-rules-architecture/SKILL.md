@@ -7,7 +7,7 @@ description: Use for nontrivial architecture or solution decisions, actual code 
 
 ## 按需读取原文
 
-- 动手前先按 prompt-optimize.mdc 扩写用户原话。简单问题多角度检查后直接做；复杂任务再读取并执行 competitive-collab.mdc。三个不同模型并行提案，更强模型把裁决拆成细则后才执行；拿不定先问用户。
+- 动手前先按 prompt-optimize.mdc 扩写用户原话。简单问题多角度检查后直接做；复杂任务再读取并执行 competitive-collab.mdc。当前代理自己当裁判，把裁决拆成细则后才执行。禁止三个模型审批。拿不定先问用户。
 - 方案设计、真实代码调用链或技术方案比较：读取 00-architect-stance.mdc 和 solution-explanation-detail.mdc。
 - 文档完整性、证据覆盖或模板结果审计：读取 reasoning-integrity.mdc。
 - 修改规则路由时：读取 00-rule-index.mdc 和 rule-manifest.json。

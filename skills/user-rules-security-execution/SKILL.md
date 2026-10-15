@@ -12,7 +12,7 @@ description: Use for file changes, shell or Windows automation with side effects
 - 只读文件查看本身不触发执行规则；涉及敏感数据、凭证或安全审查时，才加载 security-confidentiality.mdc（若该全文尚未在当前上下文）。
 - 有实际文件写入或交付时，按任务加载 quality-gate-advisor.mdc 做针对性复核；只有用户要求直接实现/交付时才加载 agent-exec-minimal.mdc。简单查询和只读查看不加载执行规则。
 - 有实际文件写入或交付时，先按 prompt-optimize.mdc 扩写任务。简单、路径唯一的小改动由单个模型多角度检查后直接修改，不召开裁决。
-- 复杂任务在写入前先读取并执行 competitive-collab.mdc。裁决必须拆成细则；细则未定或仍有会改变结果的不确定点时禁止写入。
+- 复杂任务在写入前先读取并执行 competitive-collab.mdc。当前代理自己当裁判并拆成细则；细则未定或仍有会改变结果的不确定点时禁止写入。禁止三个模型审批。
 - 维护规则体系时，完整读取 00-core-digest.mdc、00-force-all-rules.mdc、00-rule-index.mdc、rule-manifest.json 和本次实际编辑的原文；其它任务不预加载总闸全文。
 - 已经完整出现在当前上下文中的规则不重复读取。
 ## 执行要求
