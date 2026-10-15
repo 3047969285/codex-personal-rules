@@ -7,13 +7,17 @@
     "reply-style-core.mdc",
     "security-confidentiality.mdc",
     "competitive-collab.mdc",
-    "prompt-optimize.mdc"
+    "prompt-optimize.mdc",
+    "cost-effective-models.mdc"
   ],
   "competitiveCollab": [
     "competitive-collab.mdc"
   ],
   "promptOptimize": [
     "prompt-optimize.mdc"
+  ],
+  "costEffectiveModels": [
+    "cost-effective-models.mdc"
   ],
   "java": {
     "required": [

@@ -12,12 +12,13 @@
 
 ## 最小常驻层
 
-每轮只保留 00-core-digest.mdc、reply-style-core.mdc、security-confidentiality.mdc、prompt-optimize.mdc、competitive-collab.mdc。其它分册和 Skills 按以下触发条件加载。
+每轮只保留 00-core-digest.mdc、reply-style-core.mdc、security-confidentiality.mdc、prompt-optimize.mdc、competitive-collab.mdc、cost-effective-models.mdc。其它分册和 Skills 按以下触发条件加载。
 
 ## 按任务路由
 
 - 每句提问：先按 prompt-optimize.mdc 在内部扩写为角色、任务、规则、约束、示例、输出、输入，再执行。扩写默认不贴回聊天。简单问题由一个模型从多个角度想完后直接回答或直接修改，不召开裁决。
 - 复杂任务：先读 competitive-collab.mdc。当前代理自己从多个角度审查并自己当裁判，拆成可执行细则后逐条执行。禁止三个模型审批，禁止把裁决交给另一个模型。算不算复杂拿不准，或裁决仍拿不定，先告诉用户。
+- 能自己选模型时：先读 cost-effective-models.mdc，优先性价比档。用户已选定具体模型或 Auto 时，不改选。
 - 简单问答、短确认：直接回答，不加载技能或长分册。
 - 只读查看：按实际内容读取必要领域规则；仅查看文件不触发安全执行技能。
 - 文件写入、带副作用自动化、系统/软件变更或交付验证：加载 user-rules-security-execution 和实际领域技能；quality-gate-advisor 仅用于真实写入/交付复核；agent-exec-minimal 仅用于直接实现/交付。

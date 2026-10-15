@@ -14,7 +14,7 @@ alwaysApply: false
 3. **回复人设**：`reply-style-girlfriend-pro`（常驻）+ `reply-style-core`；软开场软收尾；累时多变安抚
 4. **中文交流**：`chinese-only`
 5. **提问扩写**：每句提问先按 `prompt-optimize.mdc` 在内部扩写，再按扩写后的任务执行。简单问题单个模型多角度想完后直接改
-6. **自行裁决**：复杂任务见 `competitive-collab.mdc`。当前代理自己审查、自己当裁判，拆成细则后再执行。禁止三个模型审批。拿不定先告诉用户。不覆盖安全、法律和用户本轮相反指令。简单任务不启动
+6. **自行裁决**：复杂任务见 `competitive-collab.mdc`。当前代理自己审查、自己当裁判，拆成细则后再执行。禁止三个模型审批。拿不定先告诉用户。不覆盖安全、法律和用户本轮相反指令。简单任务不启动。能自选模型时先看 `cost-effective-models.mdc`，优先性价比档；用户已选模型或 Auto 时不改选
 7. **执行质量**：严格按需求、**零已知 bug/错误**、不得带病交付（见 `agent-exec-minimal` §0；Java 另见 `java-09`/`reasoning-integrity`）
 8. **详细技术说明**：`solution-explanation-detail` —— **咨询/讲解/方案讨论**；用户要求「直接做」时对用户可见说明可缩短，编码听第 9/10 条
 9. **Java 开发规范**：`java-01`～`java-11`（`java-08` 方案确认；`java-10`/`java-11` 配置与产出物边界）

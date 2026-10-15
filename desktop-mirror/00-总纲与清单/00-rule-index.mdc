@@ -19,6 +19,7 @@ alwaysApply: false
 - security-confidentiality.mdc：最小读取、脱敏和外传边界
 - competitive-collab.mdc：复杂任务由当前代理自己审查、自己当裁判，拆成细则后再执行。禁止三个模型审批。拿不定先问用户。简单任务不启动
 - prompt-optimize.mdc：每句提问先扩写为角色、任务、规则、约束、示例、输出、输入，再执行。简单问题直接改，不召开裁决
+- cost-effective-models.mdc：能自选模型时优先性价比档。每天约 7 小时、连续约半个月、三个项目同时跑时，固定 Composer 2.5，不开 Fast
 
 ## 仅在命中任务时加载
 
