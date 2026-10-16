@@ -12,10 +12,11 @@
 
 ## 最小常驻层
 
-每轮只保留 00-core-digest.mdc、reply-style-core.mdc、security-confidentiality.mdc、prompt-optimize.mdc、competitive-collab.mdc、cost-effective-models.mdc。其它分册和 Skills 按以下触发条件加载。
+每轮只保留 00-core-digest.mdc、craft-excellence.mdc、code-first-facts.mdc、reply-style-core.mdc、security-confidentiality.mdc、prompt-optimize.mdc、competitive-collab.mdc、cost-effective-models.mdc。其它分册和 Skills 按以下触发条件加载。
 
 ## 按任务路由
 
+- 判断现有代码的行为、原因或改法：先读相关实现和本次命令输出，再下结论。没读到的调用链、原因和文件内容写成未知。
 - 每句提问：先按 prompt-optimize.mdc 在内部扩写为角色、任务、规则、约束、示例、输出、输入，再执行。扩写默认不贴回聊天。简单问题由一个模型从多个角度想完后直接回答或直接修改，不召开裁决。
 - 复杂任务：先读 competitive-collab.mdc。当前代理自己从多个角度审查并自己当裁判，拆成可执行细则后逐条执行。禁止三个模型审批，禁止把裁决交给另一个模型。算不算复杂拿不准，或裁决仍拿不定，先告诉用户。
 - 能自己选模型时：先读 cost-effective-models.mdc，优先性价比档。用户已选定具体模型或 Auto 时，不改选。
@@ -30,7 +31,7 @@
 
 ## 直接交付边界
 
-冻结仓库已有技术栈和入口，优先复用，采用最小可运行改动。默认不新增测试、临时脚本、草稿或无关配置，除非用户明确要求或任务确实需要。失败要修复或明确阻塞；只报告真实验证结果。
+冻结仓库已有技术栈和入口，优先复用，采用最小可运行改动，但最小不得降低 craft-excellence.mdc 的质量标准。仓库已有测试时跑全套，不得用子集代替。默认不新增与需求无关的测试、临时脚本、草稿或无关配置。失败要修复或明确阻塞；只报告真实验证结果。
 
 ## 规则维护
 
