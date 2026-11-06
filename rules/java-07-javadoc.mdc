@@ -1,4 +1,4 @@
-﻿---
+---
 description: 【按需Read全文·防截断】Java JavaDoc 与注释规范（强制，违反最频繁，必须严格遵守）
 globs: "**/*.java"
 alwaysApply: false
