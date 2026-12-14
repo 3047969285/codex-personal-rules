@@ -12,20 +12,20 @@
 
 ## 最小常驻层
 
-每轮只保留 00-core-digest.mdc、craft-excellence.mdc、code-first-facts.mdc、reply-style-core.mdc、security-confidentiality.mdc、prompt-optimize.mdc、competitive-collab.mdc、cost-effective-models.mdc。其它分册和 Skills 按以下触发条件加载。
+常驻范围以 rules/rule-manifest.json 的 alwaysApply 为准。日常问答直接处理，分册只按任务读取。
 
 ## 按任务路由
 
 - 判断现有代码的行为、原因或改法：先读相关实现和本次命令输出，再下结论。没读到的调用链、原因和文件内容写成未知。
-- 每句提问：先按 prompt-optimize.mdc 在内部扩写为角色、任务、规则、约束、示例、输出、输入，再执行。扩写默认不贴回聊天。简单问题由一个模型从多个角度想完后直接回答或直接修改，不召开裁决。
-- 复杂任务：先读 competitive-collab.mdc。当前代理自己从多个角度审查并自己当裁判，拆成可执行细则后逐条执行。禁止三个模型审批，禁止把裁决交给另一个模型。算不算复杂拿不准，或裁决仍拿不定，先告诉用户。
+- 仅复杂或有实质歧义时按需参考 prompt-optimize.mdc，明确目标、约束与验收条件。
+- 复杂任务按 competitive-collab.mdc 由当前代理复核方案与风险。只询问影响结果且无法查证的问题，不因步骤数自动分派代理。
 - 能自己选模型时：先读 cost-effective-models.mdc，优先性价比档。用户已选定具体模型或 Auto 时，不改选。
 - 简单问答、短确认：直接回答，不加载技能或长分册。
 - 只读查看：按实际内容读取必要领域规则；仅查看文件不触发安全执行技能。
 - 文件写入、带副作用自动化、系统/软件变更或交付验证：加载 user-rules-security-execution 和实际领域技能；quality-gate-advisor 仅用于真实写入/交付复核；agent-exec-minimal 仅用于直接实现/交付。
 - 较长技术说明、正式计划、进度/阻塞/交付报告：加载 user-rules-communication；简单回复不加载。完整 reply-style-girlfriend-pro 仅在用户明确要求个性化亲密风格时加载。
 - 非平凡架构决策、调用链分析、方案比较或风险审查：加载 user-rules-architecture。
-- 实际修改、审查或构建 Java/Spring/MyBatis/XML：加载 user-rules-java，按改动内容读取 rule-manifest.json 登记的分册。非极简 Java 业务改动先需求扩写和方案确认；明确“直接做”视为允许执行。交付前按项目约定编译，默认最低证据为 mvn compile。
+- 实际修改、审查或构建 Java/Spring/MyBatis/XML：加载 user-rules-java，按改动内容读取 rule-manifest.json 登记的分册。非极简 Java 业务改动先确认需求和方案，按实际取舍比较，不设方案数量下限；明确“直接做”视为允许执行。交付前按项目约定编译，默认最低证据为 mvn compile。
 - 实际读取、编辑、生成或验证 DOCX/XLS/XLSX、模板、源文件、结果样例：加载 user-rules-documents 和项目登记的模板规则；格式问答不触发文档流程。
 - 路由不清或维护规则体系：读取 00-rule-index.mdc、rule-manifest.json、00-force-all-rules.mdc 和本次相关原文。
 
