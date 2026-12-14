@@ -1,6 +1,6 @@
 ---
 description: 能自选模型时优先使用已定的性价比档，不改用户已选的 Auto 或具体模型
-alwaysApply: true
+alwaysApply: false
 ---
 
 # 性价比优先
