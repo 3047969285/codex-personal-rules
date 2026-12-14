@@ -1,6 +1,6 @@
 ---
 description: 复杂任务由当前代理自行多角度审查并作为裁判拆成细则再执行
-alwaysApply: true
+alwaysApply: false
 ---
 
 # 自行裁决
