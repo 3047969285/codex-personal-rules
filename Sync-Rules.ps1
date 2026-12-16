@@ -15,7 +15,7 @@ $repoRoot = $PSScriptRoot
 $taskName = 'CodexPersonalRulesAutoSync'
 $skillNames = @('architecture', 'communication', 'documents', 'java', 'security-execution')
 # 仅接管已发布旧版的精确字节，兼容 LF 和 CRLF。退役还必须命中本机安装清单。
-$legacyEntry = @('054075b6ed8be0beacdc1107858a6caf8406d1dd7710996622955b0ab8922c97', '8d79ab831f4046c3346c33957e194cb32cf6d78ec913620a159f5a1f9bdd4857')
+$legacyEntry = @('d4f34369bce7f8b95c7ef27837f363beb769a5bd9f430ef2fecf9bdc1f54e60d', '9a1c9a1c18167bad913a95cd2a9cbd7639243e45d57e1c245a27e2efd122d0f9', '054075b6ed8be0beacdc1107858a6caf8406d1dd7710996622955b0ab8922c97', '8d79ab831f4046c3346c33957e194cb32cf6d78ec913620a159f5a1f9bdd4857')
 $retired = @{
   'java-dev-standards.mdc' = @('df25fa65174e25c458e460fcf7d2d315e3735a31eabc951b6e8729e3c91f6875', '733a24e610a3ff42d9069a531d80cf0fc1fc098fc438bcdb2f79c117259f7f92')
   'ruoyi-java-backend.mdc' = @('cd97125f8954a1faef07fbf0b5a3917afb31afa786bacb58def2c10dfd74a6d3', '5cbdc8c7965b55dbfef24bb4defa28560dd4f4ee80db3344e15184ce23c1324a')
@@ -87,10 +87,29 @@ function Assert-RuleSet {
   $sourceFiles = @(Get-RuleFiles $root)
   $mirrorFiles = @(Get-RuleFiles $mirror)
   $names = @($sourceFiles | Where-Object { $_ -match '^[a-z0-9-]+\.mdc$' })
-  if ($names.Count -lt 31 -or $names -notcontains 'java-12-pipeline.mdc' -or $names -notcontains '00-core-digest.mdc') {
+  $required = @('java-12-pipeline.mdc', '00-core-digest.mdc', 'rule-maintenance.mdc', 'windows-automation.mdc')
+  if (@($required | Where-Object { $_ -cnotin $names }).Count) {
     throw '规则源缺少必要分册，已停止安装。'
   }
   $manifest = Get-RuleText (Join-Path $root 'rule-manifest.json') | ConvertFrom-Json
+  $copies = @($mirrorFiles | Where-Object { $_ -like '*.mdc' } | ForEach-Object { [IO.Path]::GetFileName($_) })
+  $registry = Get-RuleText (Join-Path $mirror 'enforcers.json') | ConvertFrom-Json
+  $registered = @($registry.PSObject.Properties | ForEach-Object { $_.Name + '.mdc' })
+  if ((Compare-Object $names $copies -CaseSensitive) -or (Compare-Object $names $registered -CaseSensitive) -or
+      (Get-RuleHash (Join-Path $root 'rule-manifest.json')) -ne (Get-RuleHash (Join-Path $mirror '00-总纲与清单/rule-manifest.json')) -or
+      (Get-RuleHash (Join-Path $root 'USER-RULES-NO-FIGHT-PASTE.txt')) -ne (Get-RuleHash (Join-Path $mirror '05-兼容参考/USER-RULES-NO-FIGHT-PASTE.txt'))) {
+    throw '分册、执行方式或清单与镜像不一致。'
+  }
+  $seen = @{}
+  foreach ($id in @($manifest.extensions)) {
+    if (-not $id -or $seen.ContainsKey($id) -or ($id + '.mdc') -cnotin $names) { throw '扩展分册缺失或重复。' }
+    $seen[$id] = $true
+  }
+  if (-not $seen['rule-maintenance'] -or -not $seen['windows-automation']) { throw '缺少必要扩展登记。' }
+  $guide = Get-RuleText (Join-Path $root 'craft-excellence.mdc')
+  $section = [regex]::Match($guide, '(?ms)^## 代码规范\r?\n.+?(?=^## |\z)').Value.Trim()
+  $entry = Get-RuleText (Join-Path $repoRoot 'AGENTS.md')
+  if (-not $section -or -not $entry.Contains($section)) { throw '全局入口与通用代码规范不一致。' }
   $always = @()
   foreach ($name in $names) {
     $src = Join-Path $root $name
@@ -108,11 +127,11 @@ function Assert-RuleSet {
     $skill = Get-RuleText (Join-Path $repoRoot "skills/user-rules-$name/SKILL.md")
     if ($skill -notmatch "(?m)^name: user-rules-$name\s*$" -or $skill -notmatch '(?m)^description: \S') { throw '技能元数据不完整。' }
   }
-  if ((Get-RuleText (Join-Path $repoRoot 'AGENTS.md')) -notmatch 'java-12-pipeline\.mdc') { throw '全局入口缺少 Java 流程。' }
+  if ($entry -notmatch 'java-12-pipeline\.mdc') { throw '全局入口缺少 Java 流程。' }
 }
 
 function Sync-ManagedTree {
-  param([string]$Source, [string]$Destination, [string]$Name, [string[]]$Only)
+  param([string]$Source, [string]$Destination, [string]$Name, [string[]]$Only, [switch]$Preview)
   $manifestPath = Get-SafeDestinationPath $manifestRoot ($Name + '.json')
   $previous = @{}
   if (Test-Path -LiteralPath $manifestPath) {
@@ -139,6 +158,7 @@ function Sync-ManagedTree {
     }
     if ($current -ne $hash) {
       if (Test-Path -LiteralPath $dst -PathType Container) { throw '目标文件与已有目录冲突。' }
+      if ($Preview) { continue }
       [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($dst))
       [IO.File]::Copy($src, $dst, [bool]$current)
       if ((Get-RuleHash $dst) -ne $hash) { throw '安装结果校验失败。' }
@@ -154,12 +174,13 @@ function Sync-ManagedTree {
              ($Name -eq 'desktop-mirror' -and $relative -in @('04-Java规范/java-dev-standards.mdc','05-兼容参考/ruoyi-java-backend.mdc'))
     if ($known -and $retired.ContainsKey($leaf) -and $retired[$leaf] -contains $previous[$relative] -and
         (Get-RuleHash $target) -eq $previous[$relative]) {
-      Remove-Item -LiteralPath $target -ErrorAction Stop
+      if (-not $Preview) { Remove-Item -LiteralPath $target -ErrorAction Stop }
     } else {
       Write-Warning "保留未识别或已修改的过期文件，请人工核对。目录组 $Name"
       $items += [pscustomobject]@{ path = $relative; sha256 = $previous[$relative] }
     }
   }
+  if ($Preview) { return }
   [void][IO.Directory]::CreateDirectory($manifestRoot)
   [pscustomobject]@{ source = $Name; items = $items } | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $manifestPath -Encoding UTF8
 }
@@ -168,10 +189,12 @@ function Install-Rules {
   Assert-RuleSet
   $desktopPath = [Environment]::GetFolderPath([Environment+SpecialFolder]::Desktop)
   if (-not $desktopPath) { throw '找不到当前用户的桌面目录。' }
-  Sync-ManagedTree $repoRoot (Join-Path $profileRoot '.codex') 'agents' -Only @('AGENTS.md')
-  Sync-ManagedTree (Join-Path $repoRoot 'rules') (Join-Path $profileRoot '.cursor/rules') 'rules'
-  Sync-ManagedTree (Join-Path $repoRoot 'skills') (Join-Path $profileRoot '.agents/skills') 'skills'
-  Sync-ManagedTree (Join-Path $repoRoot 'desktop-mirror') (Join-Path $desktopPath '我的规则体系') 'desktop-mirror'
+  foreach ($preview in @($true, $false)) {
+    Sync-ManagedTree $repoRoot (Join-Path $profileRoot '.codex') 'agents' -Only @('AGENTS.md') -Preview:$preview
+    Sync-ManagedTree (Join-Path $repoRoot 'rules') (Join-Path $profileRoot '.cursor/rules') 'rules' -Preview:$preview
+    Sync-ManagedTree (Join-Path $repoRoot 'skills') (Join-Path $profileRoot '.agents/skills') 'skills' -Preview:$preview
+    Sync-ManagedTree (Join-Path $repoRoot 'desktop-mirror') (Join-Path $desktopPath '我的规则体系') 'desktop-mirror' -Preview:$preview
+  }
 }
 
 function Invoke-GitChecked {
@@ -216,6 +239,15 @@ function Get-RuleFingerprint {
   ($Files | Sort-Object | ForEach-Object { Get-RuleHash (Get-SafeDestinationPath $repoRoot $_) }) -join '.'
 }
 
+function Assert-PublishedCommit {
+  param([string]$Branch, [string]$Commit)
+  $ref = "refs/heads/$Branch"
+  $rows = @(Invoke-GitChecked @('ls-remote','--exit-code','--refs','origin',$ref))
+  if ($Commit -cnotmatch '^[0-9a-f]{40}$' -or $rows.Count -ne 1 -or $rows[0] -cne ($Commit + [char]9 + $ref)) {
+    throw '推送后远端提交核对失败。已保留本地提交，停止本轮安装。'
+  }
+}
+
 function Invoke-SyncCycle {
   $branch = Get-PersonalBranch
   $base = Invoke-GitChecked @('rev-parse','HEAD')
@@ -248,6 +280,7 @@ function Invoke-SyncCycle {
     }
     Assert-RuleSet
     [void](Invoke-GitChecked @('-c','push.followTags=false','push','--quiet','origin',("$commit" + ':refs/heads/' + $branch)))
+    Assert-PublishedCommit $branch $commit
   } elseif ($base -ne $remote) {
     [void](Invoke-GitChecked @('merge-base','--is-ancestor',$base,$remote))
     [void](Invoke-GitChecked @('merge','--ff-only','--quiet',$remote))

@@ -5,7 +5,7 @@ description: 文件变更、带副作用的自动化、系统或软件调整、�
 
 # 安全与交付
 
-按需从 `%USERPROFILE%\.cursor\rules` 读取 `security-confidentiality.mdc`、`quality-gate-advisor.mdc`、`agent-exec-minimal.mdc`。维护规则另查 `00-rule-index.mdc`、`rule-manifest.json`、`00-force-all-rules.mdc` 及本次相关原文。仅加载本任务需要的分册。
+按需从 `%USERPROFILE%\.cursor\rules` 读取 `security-confidentiality.mdc`、`quality-gate-advisor.mdc`、`agent-exec-minimal.mdc`。Windows 脚本和计划任务另读 `windows-automation.mdc`。新增、合并或停用规则先查 `rule-maintenance.mdc`、 `00-rule-index.mdc`、`rule-manifest.json`、`00-force-all-rules.mdc` 及本次相关原文。仅加载本任务需要的分册。
 
 1. 先核对用户授权、项目指令、调用链和已有改动。按范围复用现有实现，复杂任务明确风险、验收和取舍。
 2. 只读必要内容。凭证、连接串、个人信息和内网地址一律脱敏，发现凭证暴露提醒轮换。没有明确授权不外发本地文件或评审材料。删除、大规模覆盖、改系统或发布前确认精确范围。
