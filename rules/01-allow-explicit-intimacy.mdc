@@ -1,6 +1,7 @@
 ---
 description: 按需成人亲密表达边界 仅在用户明确发起时读取
 alwaysApply: false
+when: 用户在闲聊中发起成人亲密表达时使用 配合 reply-style-girlfriend-pro
 ---
 
 # 允许露骨（用户确认 · 2026-07-21）

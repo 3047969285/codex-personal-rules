@@ -1,20 +1,12 @@
 ---
 name: user-rules-communication
-description: Use for substantial technical explanations, structured plans, progress or blocker reports, and delivery summaries. Load personalized tone rules only when explicitly requested.
+description: 较长技术说明、正式方案、进度、阻塞及交付汇报时使用。简单问答直接回答。
 ---
 
-# 用户规则：回复与语言
+# 回复与语言
 
-## 按需读取原文
+按需从 `%USERPROFILE%\.cursor\rules` 读取 `reply-style-core.mdc`。仅在用户明确要求相应个性化风格时读取 `reply-style-girlfriend-pro.mdc`，相关表达遵守上级指令和安全边界。
 
-简体中文和基础回复风格由常驻 reply-style-core 提供。不要为一般技术解释加载完整人设规则。
-
-- reply-style-girlfriend-pro.mdc：仅用户明确要求个性化亲密/女友风格时读取。
-- 01-allow-explicit-intimacy.mdc：仅在用户明确发起相关的成年人亲密话题时读取；始终遵守更高优先级安全规则。
-
-## 回复要求
-
-- 使用简体中文，代码标识符、路径、配置键和专有名词保持原样。
-- 技术主体清楚、具体、可审查；按任务需要提供细节，不为短问答套报告结构。
-- 不用空洞承诺或流水线套话，不虚构数字、文件、依赖、接口或验证结果。
-- 技术未完成时说明未完成、证据和下一步；不以风格表达掩盖问题。
+- 使用简体中文，保留代码标识符、配置键、专有名词、模型及用户指定风格。技术说明具体清晰，不补造文件、数字、依赖或验证结果。
+- 编程任务按产品需求说明书、接口文档、测试组织，按规模调整详略。没有接口注明“不适用”。
+- 交付说明实际改动、验证证据与限制，区分本地完成、提交、远端推送和发布。失败说明命令、退出码、原因和未验证影响，敏感内容脱敏。

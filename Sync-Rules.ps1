@@ -1,251 +1,288 @@
-#Requires -Version 5.1
-[CmdletBinding()]
+﻿#Requires -Version 5.1
+[CmdletBinding(DefaultParameterSetName = 'Manual')]
 param(
-  [switch]$SkipPull,
-  [switch]$InstallAutoSync,
-  [switch]$Worker,
-  [switch]$Once,
+  [Parameter(ParameterSetName = 'Manual')][switch]$SkipPull,
+  [Parameter(ParameterSetName = 'Check')][switch]$CheckOnly,
+  [Parameter(ParameterSetName = 'Install')][switch]$InstallAutoSync,
+  [Parameter(ParameterSetName = 'Worker')][switch]$Worker,
+  [Parameter(ParameterSetName = 'Once')][switch]$Once,
   [ValidateRange(1, 60)][int]$IntervalMinutes = 5,
   [ValidateRange(0, 3600)][int]$StableSeconds = 60
 )
 
 $ErrorActionPreference = 'Stop'
 $repoRoot = $PSScriptRoot
-$profileRoot = $env:USERPROFILE
-$manifestRoot = Join-Path $profileRoot '.codex\personal-rules-sync'
-$logRoot = Join-Path $env:LOCALAPPDATA 'CodexPersonalRules'
-$logPath = Join-Path $logRoot 'sync.log'
-$statePath = Join-Path $logRoot 'pending-change.json'
 $taskName = 'CodexPersonalRulesAutoSync'
-$expectedRemote = 'https://github.com/3047969285/codex-personal-rules.git'
-$managedPaths = @('.gitattributes', 'AGENTS.md', 'README.md', 'Sync-Rules.ps1', 'rules', 'skills', 'desktop-mirror', 'project-rules-hold')
-$allowedExtensions = @('.md', '.mdc', '.json', '.txt', '.ps1')
-
-function Invoke-NativeQuiet {
-  param([Parameter(Mandatory = $true)][string]$Command, [Parameter(Mandatory = $true)][string[]]$Arguments, [switch]$CaptureOutput)
-  $previousPreference = $ErrorActionPreference
-  $output = @()
-  try {
-    $ErrorActionPreference = 'Continue'
-    if ($CaptureOutput) { $output = @(& $Command @Arguments 2>$null) } else { & $Command @Arguments *> $null }
-    $exitCode = $LASTEXITCODE
-  } finally { $ErrorActionPreference = $previousPreference }
-  [pscustomobject]@{ ExitCode = $exitCode; Output = $output }
+$skillNames = @('architecture', 'communication', 'documents', 'java', 'security-execution')
+# 仅接管已发布旧版的精确字节，兼容 LF 和 CRLF。退役还必须命中本机安装清单。
+$legacyEntry = @('054075b6ed8be0beacdc1107858a6caf8406d1dd7710996622955b0ab8922c97', '8d79ab831f4046c3346c33957e194cb32cf6d78ec913620a159f5a1f9bdd4857')
+$retired = @{
+  'java-dev-standards.mdc' = @('df25fa65174e25c458e460fcf7d2d315e3735a31eabc951b6e8729e3c91f6875', '733a24e610a3ff42d9069a531d80cf0fc1fc098fc438bcdb2f79c117259f7f92')
+  'ruoyi-java-backend.mdc' = @('cd97125f8954a1faef07fbf0b5a3917afb31afa786bacb58def2c10dfd74a6d3', '5cbdc8c7965b55dbfef24bb4defa28560dd4f4ee80db3344e15184ce23c1324a')
 }
 
-function Invoke-Git {
-  param([Parameter(Mandatory = $true)][string[]]$GitArguments)
-  (Invoke-NativeQuiet -Command 'git' -Arguments (@('-C', $repoRoot) + $GitArguments)).ExitCode
+function Get-RuleHash {
+  param([string]$File)
+  (Get-FileHash -LiteralPath $File -Algorithm SHA256).Hash
 }
 
-function Get-RelativeFileList {
-  param([Parameter(Mandatory = $true)][string]$Source)
-  $prefix = [IO.Path]::GetFullPath($Source).TrimEnd([IO.Path]::DirectorySeparatorChar, [IO.Path]::AltDirectorySeparatorChar) + [IO.Path]::DirectorySeparatorChar
-  @(Get-ChildItem -LiteralPath $Source -File -Recurse -Force | ForEach-Object { $_.FullName.Substring($prefix.Length).Replace('\', '/') })
+function Assert-PlainPath {
+  param([string]$Path)
+  $cursor = [IO.Path]::GetFullPath($Path)
+  while ($cursor) {
+    if (Test-Path -LiteralPath $cursor) {
+      $item = Get-Item -LiteralPath $cursor -Force
+      if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw '拒绝通过链接或目录联接同步，请人工核对。' }
+    }
+    $cursor = [IO.Path]::GetDirectoryName($cursor)
+  }
 }
 
 function Get-SafeDestinationPath {
-  param([Parameter(Mandatory = $true)][string]$Destination, [Parameter(Mandatory = $true)][string]$RelativePath)
-  if ([IO.Path]::IsPathRooted($RelativePath) -or $RelativePath.Split('/') -contains '..') { throw 'Unsafe path in sync manifest.' }
-  $base = [IO.Path]::GetFullPath($Destination).TrimEnd([IO.Path]::DirectorySeparatorChar, [IO.Path]::AltDirectorySeparatorChar)
-  $target = [IO.Path]::GetFullPath((Join-Path $base ($RelativePath.Replace('/', [IO.Path]::DirectorySeparatorChar))))
-  if (-not $target.StartsWith($base + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase)) { throw 'Sync manifest path escaped its destination.' }
+  param([string]$Destination, [string]$RelativePath)
+  if (-not $RelativePath -or $RelativePath -match '[:\\\x00-\x1f]|(^|/)(/|$)|[. ](/|$)' -or [IO.Path]::IsPathRooted($RelativePath)) {
+    throw '同步清单含非法路径。'
+  }
+  $target = Join-Path $Destination $RelativePath
+  Assert-PlainPath $target
   return $target
 }
 
+function Get-RuleFiles {
+  param([string]$Source, [string]$Prefix = '')
+  Assert-PlainPath $Source
+  foreach ($entry in Get-ChildItem -LiteralPath $Source -Force) {
+    if ($entry.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw '规则源中存在链接，请人工核对。' }
+    if ($entry.PSIsContainer) {
+      Get-RuleFiles $entry.FullName ($Prefix + $entry.Name + '/')
+    } else {
+      $Prefix + $entry.Name
+    }
+  }
+}
+
+function Get-RuleText {
+  param([string]$File)
+  Assert-PlainPath $File
+  [IO.File]::ReadAllText($File, [Text.UTF8Encoding]::new($false, $true))
+}
+
+function Assert-PublicRule {
+  param([string]$Text)
+  $unsafe = @(
+    '-----BEGIN [A-Z ]*PRIVATE KEY-----|\b(?:AKIA|ASIA)[0-9A-Z]{16}\b|gh[pousr]_[A-Za-z0-9]{30,}|github_pat_\w{30,}|sk-[A-Za-z0-9_-]{24,}',
+    '(?:password|passwd|pwd|secret|api[_-]?key|access[_-]?key|token|authorization|cookie)\s*["'']?\s*[:=]\s*\S|bearer\s+\S+',
+    '\b(?:\d{1,3}\.){3}\d{1,3}\b|(?<!\d)1[3-9]\d{9}(?!\d)|[\w.+-]+@[\w.-]+\.[a-z]{2,}|(?:[A-Z]:[\\/]Users[\\/]|/(?:home|Users)/)[\w.-]+',
+    '(?:jdbc:|[a-z][a-z0-9+.-]*://)\S+|(?:客户名称|工作项目名称|单位名称|内网地址|个人姓名|项目代号|工作内容)\s*[=:：]\s*\S|project-rules-hold[/\\]',
+    '[\x00-\x08\x0b\x0c\x0e-\x1f]'
+  )
+  foreach ($pattern in $unsafe) {
+    if ($Text -match $pattern) { throw '保密检查发现待核对内容。未回显原文，请在本地审查。' }
+  }
+}
+
+function Assert-RuleSet {
+  $root = Join-Path $repoRoot 'rules'
+  $mirror = Join-Path $repoRoot 'desktop-mirror'
+  $sourceFiles = @(Get-RuleFiles $root)
+  $mirrorFiles = @(Get-RuleFiles $mirror)
+  $names = @($sourceFiles | Where-Object { $_ -match '^[a-z0-9-]+\.mdc$' })
+  if ($names.Count -lt 31 -or $names -notcontains 'java-12-pipeline.mdc' -or $names -notcontains '00-core-digest.mdc') {
+    throw '规则源缺少必要分册，已停止安装。'
+  }
+  $manifest = Get-RuleText (Join-Path $root 'rule-manifest.json') | ConvertFrom-Json
+  $always = @()
+  foreach ($name in $names) {
+    $src = Join-Path $root $name
+    $text = Get-RuleText $src
+    if ($retired.ContainsKey($name) -or $text -notmatch '(?ms)\A---\r?\n.*?^description:\s*\S.*?^---\r?\n\s*\S' -or
+        $text -notmatch '(?m)^alwaysApply:[ \t]*(true|false)\s*$') { throw '规则分册格式错误或仍存在旧版总纲。' }
+    if ($Matches[1] -eq 'true') { $always += $name }
+    $copies = @($mirrorFiles | Where-Object { [IO.Path]::GetFileName($_) -eq $name })
+    if ($copies.Count -ne 1 -or (Get-RuleHash $src) -ne (Get-RuleHash (Join-Path $mirror $copies[0]))) {
+      throw '规则源与桌面镜像不一致。'
+    }
+  }
+  if (-not $always.Count -or (Compare-Object $always @($manifest.alwaysApply))) { throw '常驻规则清单不一致。' }
+  foreach ($name in $skillNames) {
+    $skill = Get-RuleText (Join-Path $repoRoot "skills/user-rules-$name/SKILL.md")
+    if ($skill -notmatch "(?m)^name: user-rules-$name\s*$" -or $skill -notmatch '(?m)^description: \S') { throw '技能元数据不完整。' }
+  }
+  if ((Get-RuleText (Join-Path $repoRoot 'AGENTS.md')) -notmatch 'java-12-pipeline\.mdc') { throw '全局入口缺少 Java 流程。' }
+}
+
 function Sync-ManagedTree {
-  param([Parameter(Mandatory = $true)][string]$Source, [Parameter(Mandatory = $true)][string]$Destination, [Parameter(Mandatory = $true)][string]$Name)
-  if (-not (Test-Path -LiteralPath $Source -PathType Container)) { throw "Source directory not found: $Source" }
-  New-Item -ItemType Directory -Path $Destination -Force | Out-Null
-  New-Item -ItemType Directory -Path $manifestRoot -Force | Out-Null
-  $manifestPath = Join-Path $manifestRoot ($Name + '.json')
+  param([string]$Source, [string]$Destination, [string]$Name, [string[]]$Only)
+  $manifestPath = Get-SafeDestinationPath $manifestRoot ($Name + '.json')
   $previous = @{}
   if (Test-Path -LiteralPath $manifestPath) {
-    $old = Get-Content -Raw -LiteralPath $manifestPath | ConvertFrom-Json
-    foreach ($item in @($old.items)) { $previous[[string]$item.path] = [string]$item.sha256 }
+    $old = Get-RuleText $manifestPath | ConvertFrom-Json
+    if ($old.source -ne $Name) { throw '安装清单归属不符。' }
+    foreach ($item in @($old.items)) {
+      if (-not $item.path -or $previous.ContainsKey($item.path) -or $item.sha256 -notmatch '^[0-9a-f]{64}$') {
+        throw '安装清单损坏，请人工核对。'
+      }
+      $previous[$item.path] = $item.sha256
+    }
   }
-  $relativeFiles = Get-RelativeFileList -Source $Source
-  $current = @{}
-  foreach ($relative in $relativeFiles) { $current[$relative] = $true }
-  foreach ($relative in @($previous.Keys)) {
-    if ($current.ContainsKey($relative)) { continue }
-    $staleTarget = Get-SafeDestinationPath -Destination $Destination -RelativePath $relative
-    if ((Test-Path -LiteralPath $staleTarget -PathType Leaf) -and (Get-FileHash -LiteralPath $staleTarget -Algorithm SHA256).Hash -eq $previous[$relative]) { Remove-Item -LiteralPath $staleTarget -Force }
-  }
+  $relativeFiles = if ($Only) { $Only } else { Get-RuleFiles $Source }
+  if (-not $relativeFiles) { throw '拒绝安装空目录。' }
   $items = @()
   foreach ($relative in $relativeFiles) {
-    $relativePath = $relative.Replace('/', [IO.Path]::DirectorySeparatorChar)
-    $sourceFile = Join-Path $Source $relativePath
-    $targetFile = Get-SafeDestinationPath -Destination $Destination -RelativePath $relative
-    New-Item -ItemType Directory -Path (Split-Path -Parent $targetFile) -Force | Out-Null
-    Copy-Item -LiteralPath $sourceFile -Destination $targetFile -Force
-    $sourceHash = (Get-FileHash -LiteralPath $sourceFile -Algorithm SHA256).Hash
-    $targetHash = (Get-FileHash -LiteralPath $targetFile -Algorithm SHA256).Hash
-    if ($sourceHash -ne $targetHash) { throw ('Copy verification failed: ' + $relative) }
-    $items += [pscustomobject]@{ path = $relative; sha256 = $targetHash }
+    $src = Get-SafeDestinationPath $Source $relative
+    $dst = Get-SafeDestinationPath $Destination $relative
+    $hash = Get-RuleHash $src
+    $current = if (Test-Path -LiteralPath $dst -PathType Leaf) { Get-RuleHash $dst }
+    if ($current -and $current -ne $hash -and $current -ne $previous[$relative] -and
+        -not ($Name -eq 'agents' -and $legacyEntry -contains $current)) {
+      throw "保留未登记或已手改的目标文件，请人工合并后重试。目录组 $Name"
+    }
+    if ($current -ne $hash) {
+      if (Test-Path -LiteralPath $dst -PathType Container) { throw '目标文件与已有目录冲突。' }
+      [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($dst))
+      [IO.File]::Copy($src, $dst, [bool]$current)
+      if ((Get-RuleHash $dst) -ne $hash) { throw '安装结果校验失败。' }
+    }
+    $items += [pscustomobject]@{ path = $relative; sha256 = $hash }
   }
-  [pscustomobject]@{ source = $Name; items = $items } | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $manifestPath -Encoding UTF8
+  foreach ($relative in $previous.Keys) {
+    if ($relativeFiles -contains $relative) { continue }
+    $leaf = [IO.Path]::GetFileName($relative)
+    $target = Get-SafeDestinationPath $Destination $relative
+    if (-not (Test-Path -LiteralPath $target -PathType Leaf)) { continue }
+    $known = ($Name -eq 'rules' -and $relative -eq $leaf) -or
+             ($Name -eq 'desktop-mirror' -and $relative -in @('04-Java规范/java-dev-standards.mdc','05-兼容参考/ruoyi-java-backend.mdc'))
+    if ($known -and $retired.ContainsKey($leaf) -and $retired[$leaf] -contains $previous[$relative] -and
+        (Get-RuleHash $target) -eq $previous[$relative]) {
+      Remove-Item -LiteralPath $target -ErrorAction Stop
+    } else {
+      Write-Warning "保留未识别或已修改的过期文件，请人工核对。目录组 $Name"
+      $items += [pscustomobject]@{ path = $relative; sha256 = $previous[$relative] }
+    }
+  }
+  [void][IO.Directory]::CreateDirectory($manifestRoot)
+  [pscustomobject]@{ source = $Name; items = $items } | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $manifestPath -Encoding UTF8
 }
 
 function Install-Rules {
-  if (-not $SkipPull -and (Invoke-Git -GitArguments @('pull', '--ff-only')) -ne 0) { throw 'git pull failed; resolve repository state before syncing.' }
-  Copy-Item -LiteralPath (Join-Path $repoRoot 'AGENTS.md') -Destination (Join-Path $profileRoot '.codex\AGENTS.md') -Force
-  Sync-ManagedTree -Source (Join-Path $repoRoot 'rules') -Destination (Join-Path $profileRoot '.cursor\rules') -Name 'rules'
-  Sync-ManagedTree -Source (Join-Path $repoRoot 'project-rules-hold') -Destination (Join-Path $profileRoot '.cursor\project-rules-hold') -Name 'project-rules-hold'
-  Sync-ManagedTree -Source (Join-Path $repoRoot 'skills') -Destination (Join-Path $profileRoot '.agents\skills') -Name 'skills'
+  Assert-RuleSet
   $desktopPath = [Environment]::GetFolderPath([Environment+SpecialFolder]::Desktop)
-  Sync-ManagedTree -Source (Join-Path $repoRoot 'desktop-mirror') -Destination (Join-Path $desktopPath '我的规则体系') -Name 'desktop-mirror'
+  if (-not $desktopPath) { throw '找不到当前用户的桌面目录。' }
+  Sync-ManagedTree $repoRoot (Join-Path $profileRoot '.codex') 'agents' -Only @('AGENTS.md')
+  Sync-ManagedTree (Join-Path $repoRoot 'rules') (Join-Path $profileRoot '.cursor/rules') 'rules'
+  Sync-ManagedTree (Join-Path $repoRoot 'skills') (Join-Path $profileRoot '.agents/skills') 'skills'
+  Sync-ManagedTree (Join-Path $repoRoot 'desktop-mirror') (Join-Path $desktopPath '我的规则体系') 'desktop-mirror'
 }
 
-function Write-SyncLog {
-  param([Parameter(Mandatory = $true)][string]$Message)
-  New-Item -ItemType Directory -Path $logRoot -Force | Out-Null
-  Add-Content -LiteralPath $logPath -Value ("{0} {1}" -f ([DateTime]::UtcNow.ToString('s') + 'Z'), $Message) -Encoding UTF8
+function Invoke-GitChecked {
+  param([string[]]$GitArgs)
+  $result = @(& git -C $repoRoot -c core.quotepath=false @GitArgs 2>$null)
+  if ($LASTEXITCODE -ne 0) { throw 'Git 操作失败，请检查分支、工作区与网络。' }
+  $result
 }
 
-function Get-SourceStatus {
-  $result = Invoke-NativeQuiet -Command 'git' -Arguments (@('-C', $repoRoot, 'status', '--porcelain=v1', '--untracked-files=all', '--') + $managedPaths) -CaptureOutput
-  if ($result.ExitCode -ne 0) { throw 'Unable to read repository status.' }
-  return ($result.Output -join "`n").Trim()
+function Get-PersonalBranch {
+  $login = & gh api --hostname github.com user --jq '.login' 2>$null
+  if ($LASTEXITCODE -ne 0 -or $login -notmatch '^[a-z0-9-]+$') { throw '无法确认 GitHub 账号。' }
+  $urls = @(Invoke-GitChecked @('remote','get-url','--all','origin'))
+  $pushUrls = @(Invoke-GitChecked @('remote','get-url','--push','--all','origin'))
+  $pattern = '^(https://github\.com/|git@github\.com:)' + [regex]::Escape($login) + '/codex-personal-rules(?:\.git)?/?$'
+  if ($urls.Count -ne 1 -or $pushUrls.Count -ne 1 -or $urls[0] -notmatch $pattern -or $pushUrls[0] -notmatch $pattern) {
+    throw '不能确认个人规则仓库的拉取和推送地址。'
+  }
+  $branch = Invoke-GitChecked @('symbolic-ref','--quiet','--short','HEAD')
+  $upstream = Invoke-GitChecked @('rev-parse','--abbrev-ref','--symbolic-full-name','@{upstream}')
+  if (-not $branch -or $upstream -cne "origin/$branch") { throw '当前分支没有同名的 GitHub 跟踪分支。' }
+  $script:personalLogin = $login
+  return $branch
 }
 
-function Get-SourceFingerprint {
-  param([Parameter(Mandatory = $true)][string]$Status)
-  $parts = @($Status)
-  foreach ($name in $managedPaths) {
-    $path = Join-Path $repoRoot $name
-    if (Test-Path -LiteralPath $path -PathType Leaf) {
-      $parts += ($name + '|' + (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash)
-    } elseif (Test-Path -LiteralPath $path -PathType Container) {
-      foreach ($file in Get-ChildItem -LiteralPath $path -File -Recurse -Force) {
-        if ($allowedExtensions -notcontains $file.Extension.ToLowerInvariant()) { continue }
-        $relative = $file.FullName.Substring($repoRoot.Length).TrimStart([char[]]@('\', '/'))
-        $parts += ($relative + '|' + (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash)
-      }
+function Get-ChangedRules {
+  $status = @(Invoke-GitChecked @('status','--porcelain=v1','--untracked-files=all'))
+  foreach ($line in $status) {
+    if ($line -cnotmatch '^ M (AGENTS\.md|rules/[a-z0-9-]+\.mdc|desktop-mirror/[^/]+/[a-z0-9-]+\.mdc|skills/user-rules-[a-z-]+/SKILL\.md)$') {
+      throw '发现非规则、未跟踪、已暂存、新增或删除的改动。请人工核对。'
     }
+    $relative = $Matches[1]
+    if ($relative.StartsWith('skills/') -and $relative.Split('/')[1].Substring(11) -notin $skillNames) { throw '未登记的技能。' }
+    $file = Get-SafeDestinationPath $repoRoot $relative
+    Assert-PublicRule (Get-RuleText $file)
+    $relative
   }
-  $sha = [Security.Cryptography.SHA256]::Create()
-  try { [BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes(($parts | Sort-Object) -join "`n"))).Replace('-', '') } finally { $sha.Dispose() }
 }
 
-function Test-StableChange {
-  param([Parameter(Mandatory = $true)][string]$Status)
-  if ([string]::IsNullOrWhiteSpace($Status)) { Remove-Item -LiteralPath $statePath -Force -ErrorAction SilentlyContinue; return $false }
-  $fingerprint = Get-SourceFingerprint -Status $Status
-  $now = [DateTime]::UtcNow
-  $state = $null
-  if (Test-Path -LiteralPath $statePath) { try { $state = Get-Content -Raw -LiteralPath $statePath | ConvertFrom-Json } catch { $state = $null } }
-  if ($null -eq $state -or [string]$state.fingerprint -ne $fingerprint) {
-    [pscustomobject]@{ fingerprint = $fingerprint; firstSeenUtc = $now.ToString('o') } | ConvertTo-Json | Set-Content -LiteralPath $statePath -Encoding UTF8
-    Write-SyncLog 'Local rule changes detected; waiting for a stable interval.'
-    return $false
-  }
-  return (($now - [DateTime]::Parse([string]$state.firstSeenUtc).ToUniversalTime()).TotalSeconds -ge $StableSeconds)
-}
-
-function Add-NewManagedFiles {
-  foreach ($rootName in @('rules', 'skills', 'desktop-mirror', 'project-rules-hold')) {
-    $rootPath = Join-Path $repoRoot $rootName
-    if (-not (Test-Path -LiteralPath $rootPath -PathType Container)) { continue }
-    foreach ($file in Get-ChildItem -LiteralPath $rootPath -File -Recurse -Force) {
-      if ($allowedExtensions -notcontains $file.Extension.ToLowerInvariant()) { continue }
-      $relative = $file.FullName.Substring($repoRoot.Length).TrimStart([char[]]@('\', '/'))
-      if ((Invoke-Git -GitArguments @('add', '--', $relative)) -ne 0) { throw 'Unable to stage a personal rules file.' }
-    }
-  }
-  foreach ($fileName in $managedPaths | Where-Object { $_ -notin @('rules', 'skills', 'desktop-mirror', 'project-rules-hold') }) {
-    if (Test-Path -LiteralPath (Join-Path $repoRoot $fileName) -PathType Leaf) {
-      if ((Invoke-Git -GitArguments @('add', '--', $fileName)) -ne 0) { throw 'Unable to stage a personal rules file.' }
-    }
-  }
+function Get-RuleFingerprint {
+  param([string[]]$Files)
+  ($Files | Sort-Object | ForEach-Object { Get-RuleHash (Get-SafeDestinationPath $repoRoot $_) }) -join '.'
 }
 
 function Invoke-SyncCycle {
-  if (-not (Test-Path -LiteralPath (Join-Path $repoRoot '.git'))) { throw 'The personal rules clone is missing its Git metadata.' }
-  if ((Invoke-Git -GitArguments @('fetch', '--quiet', 'origin')) -ne 0) { throw 'Cloud fetch failed; retrying next cycle.' }
-  $status = Get-SourceStatus
-  if (-not [string]::IsNullOrWhiteSpace($status)) {
-    if (-not (Test-StableChange -Status $status)) { return }
-    if ((Invoke-Git -GitArguments (@('add', '-u', '--') + $managedPaths)) -ne 0) { throw 'Unable to stage tracked personal rules files.' }
-    Add-NewManagedFiles
-    $diffCode = Invoke-Git -GitArguments @('diff', '--cached', '--quiet')
-    if ($diffCode -eq 1) {
-      if ((Invoke-Git -GitArguments @('commit', '-m', 'Auto-sync personal rules')) -ne 0) { throw 'Automatic commit failed; check local Git identity.' }
-      if ((Invoke-Git -GitArguments @('push')) -ne 0) {
-        if ((Invoke-Git -GitArguments @('pull', '--rebase', '--autostash')) -ne 0) {
-          [void](Invoke-Git -GitArguments @('rebase', '--abort'))
-          throw 'Cloud update conflicted or push failed; both versions were retained for review.'
-        }
-        if ((Invoke-Git -GitArguments @('push')) -ne 0) { throw 'Automatic push failed; retrying next cycle.' }
-      }
-      Write-SyncLog 'Stable local rule changes were committed and pushed to the private cloud repository.'
-    } elseif ($diffCode -ne 0) { throw 'Unable to inspect staged changes.' }
-    Remove-Item -LiteralPath $statePath -Force -ErrorAction SilentlyContinue
-  } else { Remove-Item -LiteralPath $statePath -Force -ErrorAction SilentlyContinue }
-
-  if ((Invoke-Git -GitArguments @('push')) -ne 0) {
-    if ((Invoke-Git -GitArguments @('pull', '--rebase', '--autostash')) -ne 0) {
-      [void](Invoke-Git -GitArguments @('rebase', '--abort'))
-      throw 'Cloud update conflicted or push failed; retrying next cycle.'
+  $branch = Get-PersonalBranch
+  $base = Invoke-GitChecked @('rev-parse','HEAD')
+  [void](Invoke-GitChecked @('fetch','--quiet','--no-tags','origin',"refs/heads/$branch"))
+  $remote = Invoke-GitChecked @('rev-parse','FETCH_HEAD')
+  $files = @(Get-ChangedRules)
+  if ($files.Count) {
+    if ($base -ne $remote -or -not ($Worker -or $Once)) { throw '存在本机修改或远端分歧，未自动合并或发布。' }
+    Assert-RuleSet
+    [void](Invoke-GitChecked @('diff','--check','HEAD','--'))
+    $fingerprint = Get-RuleFingerprint $files
+    $pending = if (Test-Path -LiteralPath $statePath) { Get-RuleText $statePath | ConvertFrom-Json }
+    if ($pending.fingerprint -ne $fingerprint -or $pending.base -ne $base -or $pending.branch -cne $branch) {
+      [pscustomobject]@{ fingerprint = $fingerprint; base = $base; branch = $branch; since = [DateTime]::UtcNow.Ticks } |
+        ConvertTo-Json | Set-Content -LiteralPath $statePath -Encoding UTF8
+      return
     }
-    if ((Invoke-Git -GitArguments @('push')) -ne 0) { throw 'Cloud push failed; retrying next cycle.' }
+    if (([DateTime]::UtcNow.Ticks - [long]$pending.since) -lt ([long]$StableSeconds * [TimeSpan]::TicksPerSecond)) { return }
+    if ((Get-PersonalBranch) -cne $branch -or (Invoke-GitChecked @('rev-parse','HEAD')) -ne $base) { throw '当前分支已变化。' }
+    if ($env:GIT_AUTHOR_NAME -or $env:GIT_AUTHOR_EMAIL -or $env:GIT_COMMITTER_NAME -or $env:GIT_COMMITTER_EMAIL) {
+      throw '当前环境覆盖了 Git 提交身份，停止自动提交。'
+    }
+    $identityArgs = @('-c', "user.name=$personalLogin", '-c', "user.email=$personalLogin@users.noreply.github.com")
+    [void](Invoke-GitChecked ($identityArgs + @('commit','--only','--quiet','-m','Sync verified personal rules','--') + $files))
+    $commit = Invoke-GitChecked @('rev-parse','HEAD')
+    $actual = @(Invoke-GitChecked @('diff','--name-only',$base,$commit,'--'))
+    if ((Invoke-GitChecked @('show','-s','--format=%P',$commit)) -ne $base -or (Compare-Object $files $actual) -or
+        @(Get-ChangedRules).Count -or (Get-RuleFingerprint $files) -ne $fingerprint -or (Get-PersonalBranch) -cne $branch) {
+      throw '提交后核对失败。已保留本机提交，未推送。'
+    }
+    Assert-RuleSet
+    [void](Invoke-GitChecked @('-c','push.followTags=false','push','--quiet','origin',("$commit" + ':refs/heads/' + $branch)))
+  } elseif ($base -ne $remote) {
+    [void](Invoke-GitChecked @('merge-base','--is-ancestor',$base,$remote))
+    [void](Invoke-GitChecked @('merge','--ff-only','--quiet',$remote))
   }
-  if ((Invoke-Git -GitArguments @('pull', '--ff-only')) -ne 0) { throw 'Cloud pull failed; retrying next cycle.' }
-  $install = Invoke-NativeQuiet -Command 'powershell.exe' -Arguments @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $PSCommandPath, '-SkipPull')
-  if ($install.ExitCode -ne 0) { throw 'The cloud version downloaded, but local installation failed.' }
-  Write-SyncLog 'Rules and skills are up to date on this computer.'
+  Install-Rules
 }
 
 function Install-AutomaticSync {
-  if ($null -eq (Get-Command gh -ErrorAction SilentlyContinue) -or $null -eq (Get-Command git -ErrorAction SilentlyContinue)) { throw 'Install Git and GitHub CLI before running this installer.' }
-  if ((Invoke-NativeQuiet -Command 'gh' -Arguments @('auth', 'status')).ExitCode -ne 0) { throw 'Sign in to the GitHub account that can access the private rules repository, then rerun this installer.' }
-  if ((Invoke-NativeQuiet -Command 'gh' -Arguments @('auth', 'setup-git')).ExitCode -ne 0) { throw 'GitHub CLI could not configure Git authentication.' }
-  if ((Invoke-Git -GitArguments @('config', 'core.autocrlf', 'false')) -ne 0 -or (Invoke-Git -GitArguments @('config', 'core.safecrlf', 'false')) -ne 0) { throw 'Could not set repository line-ending behavior.' }
-  $remoteResult = Invoke-NativeQuiet -Command 'git' -Arguments @('-C', $repoRoot, 'remote', 'get-url', 'origin') -CaptureOutput
-  if ($remoteResult.ExitCode -ne 0 -or @($remoteResult.Output).Count -eq 0) { throw 'This folder is not the expected private rules repository clone.' }
-  $remote = ([string]$remoteResult.Output[0]).Trim().TrimEnd('/')
-  $normalizedRemote = $remote -replace '\.git$', ''
-  $normalizedExpectedRemote = $expectedRemote -replace '\.git$', ''
-  if ($normalizedRemote -ine $normalizedExpectedRemote) { throw 'This folder is not the expected private rules repository clone.' }
-  $loginResult = Invoke-NativeQuiet -Command 'gh' -Arguments @('api', 'user', '--jq', '.login') -CaptureOutput
-  $idResult = Invoke-NativeQuiet -Command 'gh' -Arguments @('api', 'user', '--jq', '.id') -CaptureOutput
-  if ($loginResult.ExitCode -ne 0 -or $idResult.ExitCode -ne 0) { throw 'Could not read the authenticated GitHub identity for automatic commits.' }
-  $login = ([string]$loginResult.Output[0]).Trim()
-  $accountId = ([string]$idResult.Output[0]).Trim()
-  if ([string]::IsNullOrWhiteSpace($login) -or [string]::IsNullOrWhiteSpace($accountId)) { throw 'Could not read the authenticated GitHub identity for automatic commits.' }
-  if ((Invoke-Git -GitArguments @('config', 'user.name', $login)) -ne 0 -or (Invoke-Git -GitArguments @('config', 'user.email', ("{0}+{1}@users.noreply.github.com" -f $accountId, $login))) -ne 0) { throw 'Could not configure the local Git commit identity.' }
-  Install-Rules
-
+  Invoke-SyncCycle
   $identity = "$env:USERDOMAIN\$env:USERNAME"
   $trigger = New-ScheduledTaskTrigger -AtLogOn -User $identity
-  $powerShellPath = Join-Path $PSHOME 'powershell.exe'
-  $arguments = '-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "{0}" -Worker' -f $PSCommandPath
-  $action = New-ScheduledTaskAction -Execute $powerShellPath -Argument $arguments -WorkingDirectory $repoRoot
+  $arguments = '-NoProfile -WindowStyle Hidden -File "{0}" -Worker -IntervalMinutes {1} -StableSeconds {2}' -f $PSCommandPath, $IntervalMinutes, $StableSeconds
+  $action = New-ScheduledTaskAction -Execute (Join-Path $PSHOME 'powershell.exe') -Argument $arguments -WorkingDirectory $repoRoot
   $principal = New-ScheduledTaskPrincipal -UserId $identity -LogonType Interactive -RunLevel Limited
-  $settings = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1) -StartWhenAvailable -DontStopIfGoingOnBatteries
-  Register-ScheduledTask -TaskName $taskName -Action $action -Trigger $trigger -Principal $principal -Settings $settings -Description 'Automatically publish and install the private Codex personal rules on this computer.' -Force | Out-Null
+  $settings = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -ExecutionTimeLimit ([TimeSpan]::Zero) -StartWhenAvailable
+  Register-ScheduledTask -TaskName $taskName -Action $action -Trigger $trigger -Principal $principal -Settings $settings -Description 'Sync personal rules for the current user.' | Out-Null
   Start-ScheduledTask -TaskName $taskName
-  Start-Sleep -Seconds 2
-  $task = Get-ScheduledTask -TaskName $taskName
-  if ($task.State -ne 'Running') { throw "The scheduled task was registered but did not start. Current state: $($task.State)" }
-  Write-Output "Automatic personal rules sync is installed and running for $identity."
 }
 
+if ($CheckOnly) { Assert-RuleSet; Write-Output '本地规则自检通过。'; return }
+$profileRoot = $env:USERPROFILE
+$manifestRoot = Join-Path $profileRoot '.codex/personal-rules-sync'
+if ($SkipPull) { Install-Rules; return }
+if (-not (Test-Path -LiteralPath (Join-Path $repoRoot '.git'))) { throw '当前目录不是个人规则仓库。' }
+$logRoot = Join-Path $env:LOCALAPPDATA 'CodexPersonalRules'
+$logPath = Get-SafeDestinationPath $logRoot 'sync.log'
+$statePath = Get-SafeDestinationPath $logRoot 'pending-change.json'
+[void][IO.Directory]::CreateDirectory($logRoot)
 if ($InstallAutoSync) { Install-AutomaticSync; return }
-if ($Worker -or $Once) {
-  do {
-    try { Invoke-SyncCycle } catch {
-      Write-SyncLog ('Sync cycle failed: ' + $_.Exception.Message)
-      if ($Once) { [Console]::Error.WriteLine($_.Exception.Message); exit 1 }
-    }
-    if (-not $Once) { Start-Sleep -Seconds ($IntervalMinutes * 60) }
-  } while (-not $Once)
-  if ($Once) { Write-Output 'One automatic synchronization cycle completed.' }
-  return
-}
-Install-Rules
-Write-Output 'Personal rules synced from the private repository.'
-
-
-
-
+do {
+  try {
+    Invoke-SyncCycle
+  } catch {
+    Add-Content -LiteralPath $logPath -Value ([DateTime]::UtcNow.ToString('s') + 'Z 同步中止，请核对登录、分支、规则、自检和安装清单。') -Encoding UTF8
+    if (-not $Worker) { throw }
+  }
+  if ($Worker) { Start-Sleep -Seconds ($IntervalMinutes * 60) }
+} while ($Worker)

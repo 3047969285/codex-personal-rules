@@ -1,28 +1,13 @@
 ---
 name: user-rules-documents
-description: Use when actually reading, editing, creating, or verifying DOCX/XLS/XLSX files, templates, source materials, or result artifacts. Do not trigger for format questions.
+description: 读取、编辑、生成或验证 DOCX、XLS、XLSX、模板、源文件及结果样例时使用。格式问答不触发文档流程。
 ---
 
-# 用户规则：文档、模板与结果文件
+# 文档与模板
 
-## 必须先读的原文
+按需完整读取 `%USERPROFILE%\.cursor\rules` 下的 `reasoning-integrity.mdc`、`00-rule-index.mdc` 和 `rule-manifest.json`。先确认当前项目身份和用户授权，只使用本项目明确登记的模板要求。不得从其他项目、同名目录或历史备份推断适用规则。
 
-匹配本技能后，完整读取：
-
-- `$env:USERPROFILE\.cursor\rules\reasoning-integrity.mdc`
-- `$env:USERPROFILE\.cursor\rules\00-rule-index.mdc`
-- `$env:USERPROFILE\.cursor\rules\rule-manifest.json`
-
-随后查找并完整读取当前项目登记的模板、源文件和结果规则。清单中记录的项目规则包括：
-
-- `$env:USERPROFILE\.cursor\project-rules-hold\PlagiarismChecking-server\template-source-result-accuracy.mdc`
-
-如果适用的项目规则或用户提供的模板/源文件无法完整读取，暂停并说明，不能用文件名、截图、局部内容或猜测补全。
-
-## 处理要求
-
-1. 先区分模板、源文件、结果样例和最终输出，建立可核对的输入—输出关系。
-2. 保留模板约束、结构、样式、字段、公式和链接语义；不凭截图重建原文。
-3. 只写入用户要求的最终产物，不生成过程草稿、临时副本或无关说明文件。
-4. 使用适用的文档或表格技能完成创建/编辑，并在交付前执行结构读取、渲染或等价验证。
-5. 说明实际读取范围、改动范围、输出路径和验证证据；验证不足时不得声称完成。
+1. 区分模板、源文件、结果样例和最终输出，核对必要输入。必要内容无法读取时，说明缺项和受影响的部分，继续可独立完成的工作。
+2. 保留模板结构、样式、公式、字段和链接含义，逐项检查完整性。不能用截图、文件名或结果样例补造源数据。
+3. 使用适用的文档或表格技能，在授权环境内做结构检查、渲染或等价验证。不得未经授权上传文档、客户材料或附件。
+4. 仅交付需要的产物，说明实际验证范围和限制。工作文档、项目专属规则及来源不明的材料不随个人规则自动推送。

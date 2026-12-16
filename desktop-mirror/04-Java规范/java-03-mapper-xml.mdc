@@ -1,4 +1,4 @@
-﻿---
+---
 description: 【按需Read全文·防截断】Java Mapper 接口与 MyBatis XML SQL 规范（强制）
 globs: "**/*.{java,xml}"
 alwaysApply: false

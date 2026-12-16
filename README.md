@@ -1,38 +1,31 @@
-# Codex Personal Rules
+# Codex 个人规则的 Windows 适配
 
-This private GitHub repository is the cloud source of truth for the personal Codex rule system.
+`rules/` 保存规则源，`desktop-mirror/` 供分类阅读。`AGENTS.md` 是 Windows 全局入口，`skills/` 包含五个按需路由技能。Java 判级和验证统一由 `rules/java-12-pipeline.mdc` 定义。项目专属材料与个人规则分开维护，脚本不安装或自动推送 `project-rules-hold/` 的变更。
 
-## Automatic sync
+## 本地检查与安装
 
-`Sync-Rules.ps1 -InstallAutoSync` performs the one-time setup for each Windows computer: it checks GitHub CLI authentication, configures Git to use `gh`, pulls and installs the latest rules, then registers a hidden current-user logon task. The task checks every five minutes, installs cloud updates, and pushes stable changes made in this clone after they have remained unchanged for 60 seconds.
+在个人规则仓库根目录使用 Windows PowerShell 5.1。先审查来源、脚本和变更，再依需要单独执行下列命令。
 
-The cloud clone at `%USERPROFILE%\codex-personal-rules` is the edit location. The local `.codex/AGENTS.md`, `.cursor/rules`, `.agents/skills`, project hold copy, and Desktop folder are managed runtime/readable copies. Changes made only in those installed copies are not published.
+| 命令 | 作用 |
+|---|---|
+| `.\\Sync-Rules.ps1 -CheckOnly` | 离线校验入口、技能、常驻清单和分册与镜像的一致性，不安装、不联网 |
+| `.\\Sync-Rules.ps1 -SkipPull` | 从当前副本校验并安装，不访问远端 |
+| `.\\Sync-Rules.ps1` | 检查 GitHub 归属、同名跟踪分支和工作区，安全快进后安装 |
+| `.\\Sync-Rules.ps1 -Once` | 执行一轮自动同步，包括下述推送检查 |
+| `.\\Sync-Rules.ps1 -InstallAutoSync` | 在用户明确选择安装后注册当前用户登录任务，默认每 5 分钟同步一次 |
 
-### First setup on another Windows computer
+网络同步需要 Git 和已登录的 GitHub CLI。手动使用本人已确认的仓库地址克隆，脚本不替用户登录、修改凭证或变更仓库可见性。旧版后台任务升级前先核对并停止对应任务，检查新脚本后再启动。已有同名计划任务不会被自动覆盖。
 
-1. Install Git and GitHub CLI, then sign in to the GitHub account that has access to this private repository:
+脚本安装到用户目录下的 `.codex/AGENTS.md`、`.cursor/rules/`、`.agents/skills/` 和桌面的“我的规则体系”。本机安装清单位于 `.codex/personal-rules-sync/`。已安装副本不用作自动提交来源。若存在覆盖入口或同名技能，请核对新会话实际加载结果。同步规则文件不会安装独立的 `rulehub` 命令或证明 Hook 已运行。
 
-   ```powershell
-   gh auth login
-   ```
+## 推送范围与保密
 
-2. Clone and install once:
+明确的个人非工作项目在完成相应测试、核对提交范围并通过保密检查后，按用户偏好自动推送本次变更至已确认的 GitHub 当前同名分支。工作、客户、单位相关和归属不明的项目不自动推送。遵守用户本轮的额外限制。
 
-   ```powershell
-   gh repo clone 3047969285/codex-personal-rules "$env:USERPROFILE\codex-personal-rules"
-   & "$env:USERPROFILE\codex-personal-rules\Sync-Rules.ps1" -InstallAutoSync
-   ```
+Windows 后台脚本仅处理本人 GitHub 账号下的 `codex-personal-rules`。自动提交仅在本次 Git 命令中使用该账号的 GitHub 隐私邮箱，不改本机提交身份。按默认配置，改动稳定至少 60 秒后，在下一轮同步校验通过时，仅允许仓库已跟踪的全局入口、规则分册、分册镜像和五个路由技能。新增、删除、已暂存、无关或疑似敏感的改动会停止自动推送。其他仓库的测试与推送由各自任务处理。
 
-After that, sync runs automatically at login and every five minutes while the user is signed in and online. It retries after temporary network failures. If two computers edit the same file concurrently, it leaves both versions intact and records a conflict in `%LOCALAPPDATA%\CodexPersonalRules\sync.log` for manual resolution.
+远端和本地出现分歧时保留现状。自动提交后若推送失败，保留本地提交供核对，不自动变基或强推。后台失败记录在 `%LOCALAPPDATA%\\CodexPersonalRules\\sync.log`。自动扫描不能识别所有业务信息，请勿将工作资料、账号、凭证或个人数据混入个人规则。
 
-## Contents
+## 旧版迁移
 
-- `AGENTS.md`: global Codex routing instructions
-- `rules/`: authoritative rule source and manifest
-- `skills/`: the five personal rule-routing skills
-- `desktop-mirror/`: organized human-readable desktop copy
-- `Sync-Rules.ps1`: manual sync utility, background worker, and per-computer installer
-
-## Privacy
-
-This repository contains private personal preferences. Keep it private and do not add credentials or sensitive project data.
+对未登记或已手改的目标文件保留原文，发生冲突时人工核对。旧版未登记的全局入口仅在内容与已知发行版完全匹配时接管。被第 12 分册替代的两份旧 Java 总纲，只有路径、安装清单归属、记录摘要和已知旧版摘要全部吻合时才从运行目录移除。未知版本保留并提示，不清理用户自有文件。

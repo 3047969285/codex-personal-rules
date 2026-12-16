@@ -22,18 +22,18 @@ alwaysApply: false
 - 结构化列索引（如某 Excel 各列，每列有明确名称与含义）
 - 流程节点、操作类型等有限命名集合
 
-**放置位置**：独立 `.java` 文件，放 `model.enums`（或项目已有如 `model.enums.huangdao`）；**禁止**写在 ServiceImpl/Controller 等业务类内部
+**放置位置**：独立 `.java` 文件，放 `model.enums`（或项目已有如 `model.enums.example`）；**禁止**写在 ServiceImpl/Controller 等业务类内部
 
 **枚举格式**：`@Getter`，字段 `code`、`description`，手写构造器，类级 JavaDoc：
 ```java
 /**
  * 供电所线路明细列索引
  */
-public enum HuangDaoRiskPlanLedgerColumnEnum {
+public enum RiskPlanLedgerColumnEnum {
     STATION(1, "变电站名"), LINE_NAME(3, "线路名");
     @Getter private final int code;
     @Getter private final String description;
-    HuangDaoRiskPlanLedgerColumnEnum(int code, String description) {
+    RiskPlanLedgerColumnEnum(int code, String description) {
         this.code = code; this.description = description;
     }
 }
