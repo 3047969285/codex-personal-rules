@@ -2,6 +2,7 @@
 [CmdletBinding(DefaultParameterSetName = 'Manual')]
 param(
   [Parameter(ParameterSetName = 'Manual')][switch]$SkipPull,
+  [Parameter(ParameterSetName = 'Manual')][string]$TestRoot,
   [Parameter(ParameterSetName = 'Check')][switch]$CheckOnly,
   [Parameter(ParameterSetName = 'Install')][switch]$InstallAutoSync,
   [Parameter(ParameterSetName = 'Worker')][switch]$Worker,
@@ -15,7 +16,7 @@ $repoRoot = $PSScriptRoot
 $taskName = 'CodexPersonalRulesAutoSync'
 $skillNames = @('architecture', 'communication', 'documents', 'java', 'security-execution')
 # 仅接管已发布旧版的精确字节，兼容 LF 和 CRLF。退役还必须命中本机安装清单。
-$legacyEntry = @('d4f34369bce7f8b95c7ef27837f363beb769a5bd9f430ef2fecf9bdc1f54e60d', '9a1c9a1c18167bad913a95cd2a9cbd7639243e45d57e1c245a27e2efd122d0f9', '054075b6ed8be0beacdc1107858a6caf8406d1dd7710996622955b0ab8922c97', '8d79ab831f4046c3346c33957e194cb32cf6d78ec913620a159f5a1f9bdd4857')
+$legacyEntry = @('632a87045c84a8c7f43a4613721c41277b71ec30f1507242ed079ab137c61043', '463d8779ba2e29b41d9340a1d11845dba4a640497eef523ddb7bc8f9035b56f2', 'd4f34369bce7f8b95c7ef27837f363beb769a5bd9f430ef2fecf9bdc1f54e60d', '9a1c9a1c18167bad913a95cd2a9cbd7639243e45d57e1c245a27e2efd122d0f9', '054075b6ed8be0beacdc1107858a6caf8406d1dd7710996622955b0ab8922c97', '8d79ab831f4046c3346c33957e194cb32cf6d78ec913620a159f5a1f9bdd4857')
 $retired = @{
   'java-dev-standards.mdc' = @('df25fa65174e25c458e460fcf7d2d315e3735a31eabc951b6e8729e3c91f6875', '733a24e610a3ff42d9069a531d80cf0fc1fc098fc438bcdb2f79c117259f7f92')
   'ruoyi-java-backend.mdc' = @('cd97125f8954a1faef07fbf0b5a3917afb31afa786bacb58def2c10dfd74a6d3', '5cbdc8c7965b55dbfef24bb4defa28560dd4f4ee80db3344e15184ce23c1324a')
@@ -100,6 +101,12 @@ function Assert-RuleSet {
       (Get-RuleHash (Join-Path $root 'rule-manifest.json')) -ne (Get-RuleHash (Join-Path $mirror '00-总纲与清单/rule-manifest.json')) -or
       (Get-RuleHash (Join-Path $root 'USER-RULES-NO-FIGHT-PASTE.txt')) -ne (Get-RuleHash (Join-Path $mirror '05-兼容参考/USER-RULES-NO-FIGHT-PASTE.txt'))) {
     throw '分册、执行方式或清单与镜像不一致。'
+  }
+  $java = @($manifest.java.required) + @($manifest.java.delivery) + @($manifest.java.byIntent)
+  if ((@($manifest.java.required) -join ',') -cne 'java-12-pipeline.mdc' -or
+      (@($manifest.java.delivery) -join ',') -cne 'java-09-checklist.mdc' -or
+      (Compare-Object @($names | Where-Object { $_ -cmatch '^java-(0[1-9]|1[0-2])-' }) $java -CaseSensitive)) {
+    throw 'Java 入口、交付与按需清单不一致。'
   }
   $seen = @{}
   foreach ($id in @($manifest.extensions)) {
@@ -193,7 +200,9 @@ function Sync-ManagedTree {
 
 function Install-Rules {
   Assert-RuleSet
-  $desktopPath = [Environment]::GetFolderPath([Environment+SpecialFolder]::Desktop)
+  $desktopPath = if ($TestRoot) { Join-Path $profileRoot 'Desktop' } else {
+    [Environment]::GetFolderPath([Environment+SpecialFolder]::Desktop)
+  }
   if (-not $desktopPath) { throw '找不到当前用户的桌面目录。' }
   foreach ($preview in @($true, $false)) {
     Sync-ManagedTree $repoRoot (Join-Path $profileRoot '.codex') 'agents' -Only @('AGENTS.md') -Preview:$preview
@@ -308,6 +317,17 @@ function Install-AutomaticSync {
 
 if ($CheckOnly) { Assert-RuleSet; Write-Output '本地规则自检通过。'; return }
 $profileRoot = $env:USERPROFILE
+if ($PSBoundParameters.ContainsKey('TestRoot')) {
+  if (-not $SkipPull -or -not $TestRoot -or -not [IO.Path]::IsPathRooted($TestRoot)) {
+    throw '隔离安装仅允许 -SkipPull 和独立的绝对目录。'
+  }
+  $profileRoot = [IO.Path]::GetFullPath($TestRoot)
+  if (-not (Test-Path -LiteralPath $profileRoot -PathType Container) -or
+      $profileRoot.TrimEnd('\','/') -eq ([string]$env:USERPROFILE).TrimEnd('\','/')) {
+    throw '请提供已创建的隔离目录，不能使用真实用户目录。'
+  }
+  Assert-PlainPath $profileRoot
+}
 $manifestRoot = Join-Path $profileRoot '.codex/personal-rules-sync'
 if ($SkipPull) { Install-Rules; return }
 if (-not (Test-Path -LiteralPath (Join-Path $repoRoot '.git'))) { throw '当前目录不是个人规则仓库。' }

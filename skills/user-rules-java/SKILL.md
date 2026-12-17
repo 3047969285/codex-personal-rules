@@ -7,4 +7,4 @@ description: 实际变更 Java、Spring 或 MyBatis 工程时使用，按风险�
 
 实际变更先查 java-12-pipeline.mdc，按其风险分级、测试、阶段和授权边界执行。标准方案查 java-08-workflow.mdc。只读分析不创建任务。
 
-按改动选择 java-01-arch、java-02-controller-service、java-03-mapper-xml、java-04-naming-constants、java-05-code-style、java-06-error-log-security。改方法必读 java-07-javadoc，配置查 java-10-config-boundary，产物查 java-11-artifact-boundary，交付查 java-09-checklist。以上文件扩展名为 .mdc。
+按第 12 分册与各分册的 when 选择对应组件，交付查 java-09-checklist.mdc。简化任务只做一次独立终审。
