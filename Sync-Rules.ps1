@@ -87,7 +87,8 @@ function Assert-RuleSet {
   $sourceFiles = @(Get-RuleFiles $root)
   $mirrorFiles = @(Get-RuleFiles $mirror)
   $names = @($sourceFiles | Where-Object { $_ -match '^[a-z0-9-]+\.mdc$' })
-  $required = @('java-12-pipeline.mdc', '00-core-digest.mdc', 'rule-maintenance.mdc', 'windows-automation.mdc')
+  $required = @('java-12-pipeline.mdc', '00-core-digest.mdc', 'rule-maintenance.mdc', 'windows-automation.mdc',
+                'craft-excellence.mdc', 'security-confidentiality.mdc')
   if (@($required | Where-Object { $_ -cnotin $names }).Count) {
     throw '规则源缺少必要分册，已停止安装。'
   }
@@ -106,17 +107,22 @@ function Assert-RuleSet {
     $seen[$id] = $true
   }
   if (-not $seen['rule-maintenance'] -or -not $seen['windows-automation']) { throw '缺少必要扩展登记。' }
-  $guide = Get-RuleText (Join-Path $root 'craft-excellence.mdc')
-  $section = [regex]::Match($guide, '(?ms)^## 代码规范\r?\n.+?(?=^## |\z)').Value.Trim()
-  $entry = Get-RuleText (Join-Path $repoRoot 'AGENTS.md')
-  if (-not $section -or -not $entry.Contains($section)) { throw '全局入口与通用代码规范不一致。' }
+  $entry = (Get-RuleText (Join-Path $repoRoot 'AGENTS.md')).Replace("`r`n", "`n")
   $always = @()
   foreach ($name in $names) {
     $src = Join-Path $root $name
     $text = Get-RuleText $src
     if ($retired.ContainsKey($name) -or $text -notmatch '(?ms)\A---\r?\n.*?^description:\s*\S.*?^---\r?\n\s*\S' -or
         $text -notmatch '(?m)^alwaysApply:[ \t]*(true|false)\s*$') { throw '规则分册格式错误或仍存在旧版总纲。' }
-    if ($Matches[1] -eq 'true') { $always += $name }
+    if ($Matches[1] -eq 'true') {
+      $always += $name
+      $body = ($text -replace '(?ms)\A---\r?\n.*?^---[ \t]*\r?\n', '').Trim().Replace("`r`n", "`n")
+      $start = $entry.IndexOf($body, [StringComparison]::Ordinal)
+      if (-not $body -or $start -lt 0 -or $entry.LastIndexOf($body, [StringComparison]::Ordinal) -ne $start) {
+        throw "全局入口缺少、重复或改写了常驻分册 $name"
+      }
+      if ($name -eq 'craft-excellence.mdc' -and $body -notmatch '(?m)^## 代码规范$') { throw '缺少通用代码规范。' }
+    }
     $copies = @($mirrorFiles | Where-Object { [IO.Path]::GetFileName($_) -eq $name })
     if ($copies.Count -ne 1 -or (Get-RuleHash $src) -ne (Get-RuleHash (Join-Path $mirror $copies[0]))) {
       throw '规则源与桌面镜像不一致。'

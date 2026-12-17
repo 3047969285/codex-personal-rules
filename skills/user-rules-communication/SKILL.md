@@ -3,10 +3,6 @@ name: user-rules-communication
 description: 较长技术说明、正式方案、进度、阻塞及交付汇报时使用。简单问答直接回答。
 ---
 
-# 回复与语言
+以下分册位于 `%USERPROFILE%\.cursor\rules`，按需完整读取。
 
-按需从 `%USERPROFILE%\.cursor\rules` 读取 `reply-style-core.mdc`。仅在用户明确要求相应个性化风格时读取 `reply-style-girlfriend-pro.mdc`，相关表达遵守上级指令和安全边界。
-
-- 使用简体中文，保留代码标识符、配置键、专有名词、模型及用户指定风格。技术说明具体清晰，不补造文件、数字、依赖或验证结果。
-- 编程任务按产品需求说明书、接口文档、测试组织，按规模调整详略。没有接口注明“不适用”。
-- 交付说明实际改动、验证证据与限制，区分本地完成、提交、远端推送和发布。失败说明命令、退出码、原因和未验证影响，敏感内容脱敏。
+语言和风格以入口所载 reply-style-core.mdc 为准。仅按明确要求查 reply-style-girlfriend-pro.mdc。技术细节查 solution-explanation-detail.mdc。交付时区分本地修改、提交、远端核实和发布。

@@ -3,17 +3,8 @@ name: user-rules-security-execution
 description: 文件变更、带副作用的自动化、系统或软件调整、交付验证时使用。只读检查不触发执行流程。
 ---
 
-# 安全与交付
+以下分册位于 `%USERPROFILE%\.cursor\rules`，按需完整读取。
 
-按需从 `%USERPROFILE%\.cursor\rules` 读取 `security-confidentiality.mdc`、`quality-gate-advisor.mdc`、`agent-exec-minimal.mdc`。Windows 脚本和计划任务另读 `windows-automation.mdc`。新增、合并或停用规则先查 `rule-maintenance.mdc`、 `00-rule-index.mdc`、`rule-manifest.json`、`00-force-all-rules.mdc` 及本次相关原文。仅加载本任务需要的分册。
+实现查 agent-exec-minimal.mdc，交付查 quality-gate-advisor.mdc。保密、确认范围、推送和清理以入口所载 security-confidentiality.mdc 为准。仅 Windows 独立脚本和计划任务另查 windows-automation.mdc。
 
-1. 先核对用户授权、项目指令、调用链和已有改动。按范围复用现有实现，复杂任务明确风险、验收和取舍。
-2. 只读必要内容。凭证、连接串、个人信息和内网地址一律脱敏，发现凭证暴露提醒轮换。没有明确授权不外发本地文件或评审材料。删除、大规模覆盖、改系统或发布前确认精确范围。
-3. Java 修改按 `java-12-pipeline.mdc` 分级验证，其他工程按 `craft-excellence.mdc` 判断是否可做定向测试。检查实际退出码和原始场景，区分离线测试、联调与实机验证。
-4. 收尾核对本次启动的脚本与进程，关闭已完成的自有脚本。仅清理能确认属于本次、无需保留且可安全移除的临时产物。用户文件、旧改动、其他会话进程和归属不明的内容保持原样。遇无法确认的残留说明位置与影响。
-
-## GitHub 推送
-
-仅对归属明确的个人非工作项目，按用户偏好在完成测试和保密检查后自动提交本次改动，推送到已确认的 GitHub 远端当前同名分支。遵循本轮“不提交”“不推送”等限制。
-
-推送前核对远端仓库、当前分支、上游、提交范围、暂存区、待发布差异和敏感内容。不得夹带无关提交或文件。工作项目、客户或单位项目、含工作资料或来源不明的改动均不自动推送。分支分歧或检查失败时保留本地改动并报告，不强推、不改写历史、不改变仓库可见性。交付时区分本地修改、提交和远端验证。
+维护个人规则先查 00-rule-index.mdc、rule-maintenance.mdc、清单和本次涉及的原文。冲突或完整审计再查 00-force-all-rules.mdc。安装副本不作为提交来源。
