@@ -1,11 +1,11 @@
 ---
 name: user-rules-architecture
-description: 非平凡架构决策、调用链分析、技术对比、风险审查及证据审计时使用。简单定义或单项事实不触发完整流程。
+description: 跨语言架构取舍、复用边界、设计模式、调用链、风险和证据审查时使用。简单实现和已有参数调值无需逐项选模式。
 ---
 
 # 架构与证据
 
-按需从 `%USERPROFILE%\.cursor\rules` 完整读取 `00-architect-stance.mdc`、`solution-explanation-detail.mdc` 和 `code-first-facts.mdc`。证据或文档完整性审计另查 `reasoning-integrity.mdc`。
+按任务从 `%USERPROFILE%\.cursor\rules` 完整读取对应分册。复用、技术选型或风险取舍查 `00-architect-stance.mdc`，说明方案或梳理调用链查 `solution-explanation-detail.mdc` 和 `code-first-facts.mdc`。证据或文档完整性审计另查 `reasoning-integrity.mdc`。
 
 1. 核对目标、约束、不可变边界与验收条件。先读调用链、版本、配置和本次输出，区分已证实事实、推断和未知。
 2. 仅比较真实可行的方案，数量按实际情况决定。按改动成本、性能、安全、兼容、维护、测试和回滚风险评估用户倾向与其他路径，给出依据。
