@@ -63,22 +63,24 @@ function Get-RuleFiles {
 }
 
 function Get-RuleText {
-  param([string]$File)
+  param([string]$File, [switch]$Public)
   Assert-PlainPath $File
-  [IO.File]::ReadAllText($File, [Text.UTF8Encoding]::new($false, $true))
+  $text = [IO.File]::ReadAllText($File, [Text.UTF8Encoding]::new($false, $true))
+  if ($Public) { Assert-PublicRule $text }
+  $text
 }
 
 function Assert-PublicRule {
   param([string]$Text)
   $unsafe = @(
     '-----BEGIN [A-Z ]*PRIVATE KEY-----|\b(?:AKIA|ASIA)[0-9A-Z]{16}\b|gh[pousr]_[A-Za-z0-9]{30,}|github_pat_\w{30,}|sk-[A-Za-z0-9_-]{24,}',
-    '(?:password|passwd|pwd|secret|api[_-]?key|access[_-]?key|token|authorization|cookie)\s*["'']?\s*[:=]\s*\S|bearer\s+\S+',
+    '(?:password|passwd|pwd|secret|api[_-]?key|access[_-]?key|token|authorization|cookie)\s*["'']?\s*[:=]\s*(?!["'']?\x24\{[A-Za-z_][\w.-]*\}["'']?(?:\s*(?:#.*)?$))\S|bearer\s+\S+',
     '\b(?:\d{1,3}\.){3}\d{1,3}\b|(?<!\d)1[3-9]\d{9}(?!\d)|[\w.+-]+@[\w.-]+\.[a-z]{2,}|(?:[A-Z]:[\\/]Users[\\/]|/(?:home|Users)/)[\w.-]+',
     '(?:jdbc:|[a-z][a-z0-9+.-]*://)\S+|(?:客户名称|工作项目名称|单位名称|内网地址|个人姓名|项目代号|工作内容)\s*[=:：]\s*\S|project-rules-hold[/\\]',
     '[\x00-\x08\x0b\x0c\x0e-\x1f]'
   )
   foreach ($pattern in $unsafe) {
-    if ($Text -match $pattern) { throw '保密检查发现待核对内容。未回显原文，请在本地审查。' }
+    if ($Text -match ("(?m)" + $pattern)) { throw '保密检查发现待核对内容。未回显原文，请在本地审查。' }
   }
 }
 
@@ -114,11 +116,11 @@ function Assert-RuleSet {
     $seen[$id] = $true
   }
   if (-not $seen['rule-maintenance'] -or -not $seen['windows-automation']) { throw '缺少必要扩展登记。' }
-  $entry = (Get-RuleText (Join-Path $repoRoot 'AGENTS.md')).Replace("`r`n", "`n")
+  $entry = (Get-RuleText -Public (Join-Path $repoRoot 'AGENTS.md')).Replace("`r`n", "`n")
   $always = @()
   foreach ($name in $names) {
     $src = Join-Path $root $name
-    $text = Get-RuleText $src
+    $text = Get-RuleText -Public $src
     if ($retired.ContainsKey($name) -or $text -notmatch '(?ms)\A---\r?\n.*?^description:\s*\S.*?^---\r?\n\s*\S' -or
         $text -notmatch '(?m)^alwaysApply:[ \t]*(true|false)\s*$') { throw '规则分册格式错误或仍存在旧版总纲。' }
     if ($Matches[1] -eq 'true') {
@@ -137,7 +139,7 @@ function Assert-RuleSet {
   }
   if (-not $always.Count -or (Compare-Object $always @($manifest.alwaysApply))) { throw '常驻规则清单不一致。' }
   foreach ($name in $skillNames) {
-    $skill = Get-RuleText (Join-Path $repoRoot "skills/user-rules-$name/SKILL.md")
+    $skill = Get-RuleText -Public (Join-Path $repoRoot "skills/user-rules-$name/SKILL.md")
     if ($skill -notmatch "(?m)^name: user-rules-$name\s*$" -or $skill -notmatch '(?m)^description: \S') { throw '技能元数据不完整。' }
   }
   if ($entry -notmatch 'java-12-pipeline\.mdc') { throw '全局入口缺少 Java 流程。' }
@@ -194,6 +196,9 @@ function Sync-ManagedTree {
     }
   }
   if ($Preview) { return }
+  # 即使安装清单相同也要先核验目标文件，避免漏掉手改或缺失。
+  if ($previous.Count -eq $items.Count -and
+      -not ($items | Where-Object { $previous[$_.path] -cne $_.sha256 } | Select-Object -First 1)) { return }
   [void][IO.Directory]::CreateDirectory($manifestRoot)
   [pscustomobject]@{ source = $Name; items = $items } | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $manifestPath -Encoding UTF8
 }
@@ -243,8 +248,7 @@ function Get-ChangedRules {
     }
     $relative = $Matches[1]
     if ($relative.StartsWith('skills/') -and $relative.Split('/')[1].Substring(11) -notin $skillNames) { throw '未登记的技能。' }
-    $file = Get-SafeDestinationPath $repoRoot $relative
-    Assert-PublicRule (Get-RuleText $file)
+    [void](Get-SafeDestinationPath $repoRoot $relative)
     $relative
   }
 }
