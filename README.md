@@ -2,6 +2,8 @@
 
 `rules/` 保存规则源，`desktop-mirror/` 供分类阅读。`AGENTS.md` 是 Windows 全局入口，`skills/` 包含五个按需路由技能。Java 判级和验证统一由 `rules/java-12-pipeline.mdc` 定义。项目专属材料与个人规则分开维护，脚本不安装或自动推送 `project-rules-hold/` 的变更。
 
+游戏创作、续做和体验评审按需读取[游戏创作与试玩](rules/game-design.mdc)。创作时先验证可玩片段，再扩展后续内容。仅做技术修复时保留原设计。
+
 ## 本地检查与安装
 
 在个人规则仓库根目录使用 Windows PowerShell 5.1。先审查来源、脚本和变更，再依需要单独执行下列命令。
