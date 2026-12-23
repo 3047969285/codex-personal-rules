@@ -1,6 +1,6 @@
 # Codex 个人规则的 Windows 适配
 
-`rules/` 保存规则源，`desktop-mirror/` 供分类阅读。`AGENTS.md` 是 Windows 全局入口，`skills/` 包含五个按需路由技能。Java 判级和验证统一由 `rules/java-12-pipeline.mdc` 定义。项目专属材料与个人规则分开维护，脚本不安装或自动推送 `project-rules-hold/` 的变更。
+`rules/` 保存规则源，`desktop-mirror/` 供分类阅读。`AGENTS.md` 是 Windows 全局入口，`skills/` 包含五个按需路由技能和独立的[前端设计技能](skills/frontend-design/SKILL.md)。Java 判级和验证统一由 `rules/java-12-pipeline.mdc` 定义。项目专属材料与个人规则分开维护，脚本不安装或自动推送 `project-rules-hold/` 的变更。
 
 按用户或项目要求准备开发文档。普通小改直接验证实际效果。按实际范围报告结果。机器检查可按需[试运行](rules/experiment.mdc)，无需逐条裁决。
 
@@ -9,6 +9,8 @@
 相同功能优先复用组件和默认参数，只为有意义的差异设置覆盖。非 Java 只改文案、注释或排版时核对实际效果。低风险参数看默认值、覆盖和边界，影响明确的单模块低风险小修跑定向测试和相关回归。涉及公共实现、兼容、权限、数据行为或范围不清时跑已有全套。Java 按第 12 分册判级。
 
 [连续对话](rules/prompt-optimize.mdc)随全局入口生效。补充、纠正、暂停和取消按对象理解，无需额外指令。
+
+界面设计与评审查[前端设计分册](rules/frontend-ui.mdc)，实际布局、交互和浏览器复验查 frontend-design。纯文案或仅后端变更不触发。
 
 游戏创作、续做和体验评审按需读取[游戏创作与试玩](rules/game-design.mdc)。开放式创作默认大改，剧情可重写。保留指定内容，先验证可玩片段再做完整。只改一处或只修故障时守住范围。三维资产按用途选工具，重复零件共用网格和材质，交付前检查重导结果。按图建模对照原图持续修正主要差距，没有本地建模技能时用 game-design.mdc。
 
