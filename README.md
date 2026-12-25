@@ -1,5 +1,20 @@
 # Codex 个人规则的 Windows 适配
 
+## 第一次使用
+
+在 Windows PowerShell 5.1 中进入仓库根目录，先运行 `.\Sync-Rules.ps1 -CheckOnly`。如果只想审阅规则，到这一步即可。要检查安装结果，可以用下面的命令把文件写入独立的临时目录。
+
+```powershell
+$trial = Join-Path $env:TEMP ([guid]::NewGuid().ToString())
+New-Item -ItemType Directory -Path $trial | Out-Null
+.\Sync-Rules.ps1 -SkipPull -TestRoot $trial
+Get-ChildItem -Force $trial
+```
+
+演练后先核对入口、技能和镜像，再从[安装命令表](#本地检查与安装)选择正式安装方式。`-Once` 包含推送检查，使用前请阅读[推送范围与保密](#推送范围与保密)。
+
+## 规则从哪里读
+
 `rules/` 保存规则源，`desktop-mirror/` 供分类阅读。`AGENTS.md` 是 Windows 全局入口，`skills/` 包含五个按需路由技能和独立的[前端设计技能](skills/frontend-design/SKILL.md)。Java 判级和验证统一由 `rules/java-12-pipeline.mdc` 定义。项目专属材料与个人规则分开维护，脚本不安装或自动推送 `project-rules-hold/` 的变更。
 
 按用户或项目要求准备开发文档。普通小改直接验证实际效果。按实际范围报告结果。机器检查可按需[试运行](rules/experiment.mdc)，无需逐条裁决。
